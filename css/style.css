@@ -56,7 +56,8 @@ body {
 
 #hud-top-left {
   top: 14px;
-  left: 14px;
+  right: 14px;
+  left: auto;
   width: 245px;
 }
 
@@ -147,10 +148,11 @@ body {
   opacity: 0.78;
 }
 
-/* Top-Right Minimap */
+/* Top-Left Minimap */
 #hud-top-right {
   top: 14px;
-  right: 14px;
+  left: 14px;
+  right: auto;
   width: 206px;
   padding: 10px;
 }
@@ -1652,7 +1654,8 @@ body.mobile-mode .quest-box.mobile-open {
 @media (max-width: 920px), (pointer: coarse) {
   #hud-top-left {
     top: 8px;
-    left: 8px;
+    right: 8px;
+    left: auto;
     width: 156px;
     padding: 8px;
   }
@@ -1678,7 +1681,8 @@ body.mobile-mode .quest-box.mobile-open {
 
   #hud-top-right {
     top: 8px;
-    right: 8px;
+    left: 8px;
+    right: auto;
     width: 126px;
     padding: 6px;
   }
