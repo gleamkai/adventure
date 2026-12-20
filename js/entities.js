@@ -1241,12 +1241,15 @@
       }
     }
 
-    damageMonster(monster, damage, knockDir, onKill) {
+    damageMonster(monster, damage, knockDir, onKill, isRemoteSync = false) {
       if (!monster.alive) return;
       monster.hp -= damage;
       monster.hitFlash = 0.18;
       // Taking damage from any distance provokes the monster/boss into chasing you!
       monster.provokedTimer = monster.isBoss ? 25 : 14;
+      if (!isRemoteSync && window.game && window.game.multiplayer) {
+        window.game.multiplayer.broadcastMonsterHit(monster, damage);
+      }
       if (monster.hpSprite) {
         updateHealthBarSprite(monster.hpSprite, monster.hp / monster.maxHp);
       }

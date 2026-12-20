@@ -18,8 +18,15 @@
   <div id="screen-flash"></div>
   <div id="underwater-overlay" class="hidden"></div>
 
-  <!-- Top-Left: Status & Quest Panel -->
+  <!-- Top-Right: Status, Level & Quest Panel -->
   <div id="hud-top-left" class="hud-panel hidden">
+    <div class="level-row">
+      <span id="level-badge" class="level-badge">⭐ Lv.1</span>
+      <div class="xp-bar-wrap">
+        <div id="xp-bar" class="xp-bar" style="width: 0%"></div>
+        <span id="xp-text" class="xp-text">0 / 100 XP</span>
+      </div>
+    </div>
     <div class="stat-row">
       <span class="stat-icon">❤️</span>
       <div class="stat-bar-wrap">
@@ -52,8 +59,19 @@
   <div id="mobile-top-bar" class="mobile-top-bar hidden">
     <button id="mbtn-craft" class="m-pill-btn">🎒 제작</button>
     <button id="mbtn-maker" class="m-pill-btn">🎨 3D</button>
+    <button id="mbtn-multi" class="m-pill-btn">🌐 멀티</button>
     <button id="mbtn-quest-toggle" class="m-pill-btn">🧭 목표</button>
     <button id="mbtn-pause" class="m-pill-btn">⏸️</button>
+  </div>
+
+  <!-- Live Multiplayer Status & Chat Feed -->
+  <div id="mp-status-pill" class="mp-status-pill hidden">🌐 온라인 · 방 코드: <b id="mp-room-badge">-</b> (<span id="mp-peer-count">1</span>명)</div>
+  <div id="mp-chat-box" class="mp-chat-box hidden">
+    <div id="mp-chat-log" class="mp-chat-log"></div>
+    <div id="mp-chat-input-row" class="mp-chat-input-row hidden">
+      <input id="mp-chat-input" type="text" maxlength="80" placeholder="메시지 입력 후 Enter..." />
+      <button id="btn-mp-send-chat" class="mini-btn">전송</button>
+    </div>
   </div>
 
   <!-- Mobile On-Screen Touch Controls (Virtual Joystick + Look Area + Action Buttons) -->
@@ -140,12 +158,14 @@
       <span><b>WASD</b> 이동</span>
       <span><b>Space</b> 점프</span>
       <span><b>좌클릭</b> 채집·공격·활·총·설치</span>
-      <span><b>우클릭</b> 왼손방패·블록쌓기</span>
-      <span><b>Q</b> 왼손방패 장착</span>
-      <span><b>F</b> 대화·상자·작업대</span>
-      <span><b>C</b> 조합·가방정렬</span>
+      <span><b>우클릭</b> 방패·조준·블록</span>
+      <span><b>Q</b> 왼손방패</span>
+      <span><b>F</b> 상호작용·사슴</span>
+      <span><b>C</b> 조합·가방</span>
       <span><b>V</b> 🎨3D물건</span>
       <span><b>M</b> 지도</span>
+      <span><b>P</b> 🌐멀티</span>
+      <span><b>Enter</b> 채팅</span>
     </div>
   </div>
 
@@ -171,6 +191,7 @@
       <div class="start-actions">
         <button id="btn-start-game" class="primary-btn">⛵ 탐험 시작하기</button>
         <button id="btn-continue-game" class="secondary-btn hidden">💾 이어서 하기</button>
+        <button id="btn-start-multi" class="secondary-btn">🌐 멀티플레이</button>
       </div>
       <div class="start-tips">
         <div>🖱️ 화면을 클릭하면 1인칭 시점으로 전환됩니다 (Esc로 마우스 해제)</div>
@@ -187,6 +208,7 @@
         <button id="btn-resume" class="primary-btn">▶️ 게임 계속하기</button>
         <button id="btn-open-craft-pause" class="secondary-btn">🛠️ 직접 조합 &amp; 가방 (C)</button>
         <button id="btn-open-maker-pause" class="secondary-btn">🎨 나만의 3D 물건 만들기 (V)</button>
+        <button id="btn-open-multi-pause" class="secondary-btn">🌐 멀티플레이 방 만들기 / 참가 (P)</button>
         <button id="btn-open-map-pause" class="secondary-btn">🗺️ 전체 지도 (M)</button>
         <button id="btn-toggle-day" class="secondary-btn">☀️ 낮 시간으로 변경</button>
         <button id="btn-toggle-mobile-ui" class="secondary-btn">📱 모바일 터치 조작 켜기/끄기</button>
@@ -352,6 +374,55 @@
     </div>
   </div>
 
+  <!-- Multiplayer Lobby Modal (P) -->
+  <div id="multi-modal" class="modal-backdrop hidden">
+    <div class="modal-card multi-card">
+      <div class="modal-header">
+        <h2>🌐 실시간 멀티플레이 (PC · 폰 함께하기!)</h2>
+        <button class="close-btn" data-close="multi-modal">✕ 닫기 (P)</button>
+      </div>
+      <div class="multi-body">
+        <div class="multi-field">
+          <label for="mp-nick-input">🧑 내 닉네임</label>
+          <input id="mp-nick-input" class="maker-name-input" type="text" maxlength="12" placeholder="예: 탐험가" />
+        </div>
+
+        <div id="mp-lobby-disconnected" class="multi-section">
+          <div class="multi-box">
+            <div class="pane-title">🏠 새 멀티 방 만들기 (호스트)</div>
+            <p class="multi-desc">4자리 방 코드를 생성해 친구에게 알려주면, 친구가 PC나 핸드폰에서 바로 들어올 수 있어요!</p>
+            <button id="btn-mp-host" class="primary-btn" style="width:100%;">🏠 멀티 방 만들기</button>
+          </div>
+          <div class="multi-box">
+            <div class="pane-title">🚪 친구 방에 들어가기 (참가)</div>
+            <div class="multi-join-row">
+              <input id="mp-code-input" class="maker-name-input" type="text" maxlength="6" placeholder="4자리 방 코드 (예: 4829)" />
+              <button id="btn-mp-join" class="secondary-btn" style="white-space:nowrap;">🚪 참가</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="mp-lobby-connected" class="multi-section hidden">
+          <div class="multi-connected-card">
+            <div id="mp-connected-title" class="pane-title" style="font-size:15px;">✅ 멀티플레이 연결됨!</div>
+            <div class="mp-code-display">
+              방 코드: <span id="mp-active-code">0000</span>
+              <button id="btn-mp-copy-code" class="mini-btn">📋 복사</button>
+            </div>
+            <div class="pane-title" style="margin-top:10px;">👥 현재 접속 중인 탐험가</div>
+            <ul id="mp-player-list" class="mp-player-list"></ul>
+            <div style="display:flex;gap:8px;margin-top:12px;">
+              <button id="btn-mp-open-chat" class="secondary-btn" style="flex:1;">💬 채팅 입력</button>
+              <button id="btn-mp-leave" class="danger-btn" style="flex:1;">🔌 방 나가기</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="mp-status-msg" class="mp-status-msg"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Game Over / Respawn Modal -->
   <div id="death-modal" class="modal-backdrop hidden">
     <div class="modal-card pause-card">
@@ -365,6 +436,10 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/build/three.min.js"
     onerror="var s=document.createElement('script');s.src='https://unpkg.com/three@0.145.0/build/three.min.js';s.onerror=function(){var s2=document.createElement('script');s2.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s2);};document.head.appendChild(s);"></script>
 
+  <!-- PeerJS WebRTC P2P Library for serverless GitHub Pages Multiplayer -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
+    onerror="var p=document.createElement('script');p.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';document.head.appendChild(p);"></script>
+
   <!-- Game Modules (Classic script tags so index.html works directly via file:// or http://) -->
   <script src="js/data.js"></script>
   <script src="js/audio.js"></script>
@@ -377,6 +452,7 @@
   <script src="js/player.js"></script>
   <script src="js/map.js"></script>
   <script src="js/maker.js"></script>
+  <script src="js/multiplayer.js"></script>
   <script src="js/mobile.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/main.js"></script>

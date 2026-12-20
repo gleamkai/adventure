@@ -23,6 +23,8 @@
         hotbar: ['wood', 'stone', 'berry', null, null, null, null, null, null],
         selectedSlot: 0,
         leftHandShield: false,
+        level: 1,
+        xp: 0,
         discovered: { beach: true },
         homeFlag: null,
         customItems: {},
@@ -144,6 +146,7 @@
       this.ui = new ADV.UIManager(this);
       ADV.ui = this.ui;
       this.mobile = new ADV.MobileController(this);
+      this.multiplayer = new ADV.MultiplayerManager(this);
 
       // Place player cleanly inside the Broken Wooden Boat on Beach!
       const S = ADV.WORLD_SCALE || 1.45;
@@ -188,6 +191,7 @@
       if (this.fishing.active) {
         if (this.fishing.biting) {
           ADV.audio.fishCatch();
+          this.gainXp(22);
           this.entities.spawnParticles(this.fishing.pos.clone(), 0x90e0ef, 18, 7);
           const r = Math.random();
           if (r < 0.62) {
@@ -301,6 +305,49 @@
       posAttr.needsUpdate = true;
     }
 
+    startFreshIfNeeded() {
+      if (this.started) return;
+      ADV.audio.init();
+      this.started = true;
+      this.ui.showHUD();
+      this.ui.renderHotbar();
+      this.ui.renderQuests();
+      this.ui.showZoneBanner(ADV.ZONES.beach);
+    }
+
+    getXpForNextLevel() {
+      const lv = this.state.level || 1;
+      return 100 + (lv - 1) * 65;
+    }
+
+    getAttackMultiplier() {
+      const lv = this.state.level || 1;
+      return 1 + (lv - 1) * 0.08;
+    }
+
+    gainXp(amount) {
+      if (!amount || amount <= 0) return;
+      this.state.level = this.state.level || 1;
+      this.state.xp = (this.state.xp || 0) + Math.round(amount);
+
+      let leveled = false;
+      while (this.state.xp >= this.getXpForNextLevel()) {
+        this.state.xp -= this.getXpForNextLevel();
+        this.state.level += 1;
+        leveled = true;
+      }
+
+      if (leveled) {
+        this.player.maxHp = 100 + (this.state.level - 1) * 10;
+        this.player.hp = this.player.maxHp;
+        this.player.stamina = 100;
+        ADV.audio.levelUp();
+        this.ui.flashScreen('rgba(255, 209, 102, 0.36)');
+        this.ui.toast(`⭐ LEVEL UP!! Lv.${this.state.level} 달성! (최대 체력 ${this.player.maxHp} · 공격력 +${Math.round((this.getAttackMultiplier() - 1) * 100)}%)`);
+        if (this.multiplayer) this.multiplayer._refreshPlayerList();
+      }
+    }
+
     _checkExistingSave() {
       const saved = localStorage.getItem(ADV.SAVE_KEY);
       const btnStart = document.getElementById('btn-start-game');
@@ -312,14 +359,14 @@
       }
 
       btnStart.addEventListener('click', () => {
-        ADV.audio.init();
-        this.started = true;
-        this.ui.showHUD();
-        this.ui.renderHotbar();
-        this.ui.renderQuests();
-        this.ui.showZoneBanner(ADV.ZONES.beach);
+        this.startFreshIfNeeded();
         this.ui.toast('⛵ 부서진 배에서 깨어났습니다! C(🎒제작)로 도구를 만들고, V(🎨3D)로 물건을 만들어 보세요!');
         if (!(this.mobile && this.mobile.enabled)) this.player.requestLock();
+      });
+
+      document.getElementById('btn-start-multi').addEventListener('click', () => {
+        ADV.audio.init();
+        this.ui.openModal('multi-modal');
       });
 
       btnContinue.addEventListener('click', () => {
@@ -416,6 +463,26 @@
           } else {
             this.ui.openModal('maker-modal');
           }
+          return;
+        }
+
+        // Toggle Multiplayer Lobby (P)
+        if (e.code === 'KeyP') {
+          if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+          e.preventDefault();
+          if (this.ui.activeModal === 'multi-modal') {
+            this.ui.closeModals(true);
+          } else {
+            this.ui.openModal('multi-modal');
+          }
+          return;
+        }
+
+        // Open Live Multiplayer Chat (Enter)
+        if (e.code === 'Enter' && !this.ui.activeModal && this.multiplayer && this.multiplayer.connected) {
+          if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+          e.preventDefault();
+          this.multiplayer.openChatInput();
           return;
         }
 
@@ -600,6 +667,7 @@
       }
       this.addItem(rec.result, rec.qty);
       this.state.stats.crafted = (this.state.stats.crafted || 0) + 1;
+      this.gainXp(18);
       ADV.audio.craft();
       const item = ADV.ITEMS[rec.result];
       this.ui.toast(`⚒️ ${item.icon} ${item.name} ${rec.qty}개 직접 제작 완료!`);
@@ -755,8 +823,10 @@
         ? { customId: heldItem.customId, voxels: heldItem.voxels }
         : null;
 
-      this.buildingSystem.place(buildType, pos.x, pos.y, pos.z, this.buildingSystem.rotation, false, extra);
+      const placedRec = this.buildingSystem.place(buildType, pos.x, pos.y, pos.z, this.buildingSystem.rotation, false, extra);
+      if (this.multiplayer) this.multiplayer.broadcastBuilding(placedRec);
       this.removeItem(heldId, 1);
+      this.gainXp(isRawBlock ? 6 : 12);
 
       if (isRawBlock) {
         this.state.stats.blocksPlaced = (this.state.stats.blocksPlaced || 0) + 1;
@@ -817,6 +887,7 @@
       }
 
       // 4. Bow Shooting ("활")
+      const atkMul = this.getAttackMultiplier();
       if (heldId === 'bow') {
         this.actionCooldown = 0.42;
         this.player.triggerRecoil();
@@ -825,7 +896,7 @@
         this.camera.getWorldDirection(dir);
         const start = this.camera.position.clone().addScaledVector(dir, 0.85);
         start.y -= 0.08;
-        this.entities.fireArrow(start, dir, heldItem.damage);
+        this.entities.fireArrow(start, dir, Math.round(heldItem.damage * atkMul));
         return;
       }
 
@@ -838,7 +909,7 @@
         this.camera.getWorldDirection(dir);
         const start = this.camera.position.clone().addScaledVector(dir, 0.9);
         start.y -= 0.08;
-        this.entities.fireMagicOrb(start, dir, heldItem.damage);
+        this.entities.fireMagicOrb(start, dir, Math.round(heldItem.damage * atkMul));
         return;
       }
 
@@ -851,7 +922,7 @@
         const dir = new THREE.Vector3();
         this.camera.getWorldDirection(dir);
         const start = this.camera.position.clone().addScaledVector(dir, 0.9);
-        this.entities.throwBomb(start, dir, heldItem.damage);
+        this.entities.throwBomb(start, dir, Math.round(heldItem.damage * atkMul));
         return;
       }
 
@@ -863,7 +934,7 @@
         const dir = new THREE.Vector3();
         this.camera.getWorldDirection(dir);
         const start = this.camera.position.clone().addScaledVector(dir, 0.9);
-        this.entities.fireHarpoon(start, dir, heldItem.damage);
+        this.entities.fireHarpoon(start, dir, Math.round(heldItem.damage * atkMul));
         return;
       }
 
@@ -875,7 +946,7 @@
         const dir = new THREE.Vector3();
         this.camera.getWorldDirection(dir);
         const start = this.camera.position.clone().addScaledVector(dir, 0.95);
-        this.entities.fireWaterCannon(start, dir, heldItem.damage);
+        this.entities.fireWaterCannon(start, dir, Math.round(heldItem.damage * atkMul));
         return;
       }
 
@@ -902,7 +973,7 @@
         const pellets = heldItem.pellets || 1;
         const spread = (heldItem.spread || 0) * (scoped ? 0.55 : 1.0);
         const bonus = scoped ? (heldId === 'sniper' ? 1.47 : 1.35) : 1.0;
-        const dmg = Math.round(heldItem.damage * bonus);
+        const dmg = Math.round(heldItem.damage * bonus * atkMul);
         const bulletSpd = heldId === 'sniper' ? 130 : (scoped ? 96 : 74);
 
         for (let p = 0; p < pellets; p++) {
@@ -967,7 +1038,7 @@
       }
 
       if (target.targetType === 'monster') {
-        let dmg = heldItem && heldItem.damage ? heldItem.damage : 10;
+        let dmg = Math.round((heldItem && heldItem.damage ? heldItem.damage : 10) * atkMul);
         const mon = target.monster;
         if (mon.isAquatic && (heldId === 'trident' || heldId === 'coral_blade')) {
           dmg = Math.round(dmg * (heldId === 'trident' ? 1.5 : 1.4));
@@ -1045,6 +1116,7 @@
           this.addItem(k, v);
           gained.push(`${ADV.ITEMS[k].icon} ${ADV.ITEMS[k].name} +${v}`);
         }
+        this.gainXp(g.kind === 'ore' || g.kind === 'crystal' ? 16 : 10);
         this.ui.toast(`획득: ${gained.join(', ')}`);
         this.ui.renderQuests();
       }
@@ -1152,6 +1224,7 @@
 
       if (closest) {
         this.buildingSystem.removeRecord(closest);
+        if (this.multiplayer) this.multiplayer.broadcastDismantle(closest);
         const refundId = closest.itemId || closest.type;
         if (ADV.ITEMS[refundId]) {
           this.addItem(refundId, 1);
@@ -1171,52 +1244,60 @@
       if (monster.isBoss) {
         ADV.audio.discover();
         if (monster.kind === 'ore_boss') {
+          this.gainXp(320);
           this.addItem('ore', 10);
           this.addItem('stone', 8);
           this.addItem('bomb', 4);
           this.addItem('steak', 3);
-          this.ui.toast('🏆 거대 철광석 골렘 처치!! (철광석 10 · 돌 8 · 폭탄 4 · 스테이크 3 획득!)');
+          this.ui.toast('🏆 거대 철광석 골렘 처치!! (+320 XP · 철광석 10 · 돌 8 · 폭탄 4!)');
         } else if (monster.kind === 'ruin_boss') {
+          this.gainXp(280);
           this.addItem('bullet', 24);
           this.addItem('glass', 6);
           this.addItem('ore', 6);
           this.addItem('steak', 3);
-          this.ui.toast('🏆 유령 기사단장 처치!! (총알 24발 · 유리 6 · 철광석 6 · 스테이크 3 획득!)');
+          this.ui.toast('🏆 유령 기사단장 처치!! (+280 XP · 총알 24발 · 유리 6 · 철광석 6!)');
         } else if (monster.kind === 'mystic_boss') {
+          this.gainXp(350);
           this.addItem('crystal', 8);
           this.addItem('ore', 6);
           this.addItem('grilled_fish', 3);
           this.addItem('cookie', 5);
-          this.ui.toast('🏆 신비의 수정 수호룡 처치!! (신비의 결정 8 · 철광석 6 · 생선 구이 3 · 쿠키 5 획득!)');
+          this.ui.toast('🏆 신비의 수정 수호룡 처치!! (+350 XP · 신비의 결정 8 · 철광석 6!)');
         } else if (monster.kind === 'kraken_boss') {
+          this.gainXp(420);
           this.addItem('sea_scale', 10);
           this.addItem('fish', 6);
           this.addItem('crystal', 4);
           this.addItem('ore', 6);
-          this.ui.toast('🏆 심해의 대왕 크라켄 처치!! (바다 비늘 10 · 물고기 6 · 결정 4 · 철광석 6 획득!)');
+          this.ui.toast('🏆 심해의 대왕 크라켄 처치!! (+420 XP · 바다 비늘 10 · 물고기 6 · 결정 4!)');
         } else if (monster.kind === 'leviathan_boss') {
+          this.gainXp(650);
           this.addItem('sea_scale', 20);
           this.addItem('crystal', 12);
           this.addItem('ore', 15);
           this.addItem('bullet', 40);
           this.addItem('grilled_fish', 6);
-          this.ui.toast('🏆⚡ 전설의 심해 거대 레비아탄을 물리쳤습니다!! (바다 비늘 20 · 결정 12 · 철광석 15 · 총알 40발 · 생선 구이 6!)');
+          this.ui.toast('🏆⚡ 전설의 심해 거대 레비아탄 처치!! (+650 XP · 전설 보상 대량 획득!)');
         } else {
+          this.gainXp(250);
           this.addItem('steak', 4);
           this.addItem('ore', 6);
           this.addItem('crystal', 3);
           this.addItem('cookie', 4);
-          this.ui.toast('🏆 숲의 대왕 괴물을 물리쳤습니다! (스테이크·철광석·결정·쿠키 대량 획득!)');
+          this.ui.toast('🏆 숲의 대왕 괴물을 물리쳤습니다! (+250 XP · 희귀 보상 획득!)');
         }
       } else if (monster.isAquatic) {
         const scQty = monster.kind === 'sea_serpent' ? 3 : 2;
+        this.gainXp(65);
         this.addItem('fish', 2);
         this.addItem('sea_scale', scQty);
-        this.ui.toast(`🌊 ${monster.name} 처치! (물고기 +2, 바다 비늘 +${scQty})`);
+        this.ui.toast(`🌊 ${monster.name} 처치! (+65 XP · 물고기 +2, 바다 비늘 +${scQty})`);
       } else {
+        this.gainXp(50);
         this.addItem('steak', 1);
         this.addItem('ore', 1);
-        this.ui.toast(`⚔️ ${monster.name} 처치! (스테이크 +1, 철광석 +1)`);
+        this.ui.toast(`⚔️ ${monster.name} 처치! (+50 XP · 스테이크 +1, 철광석 +1)`);
       }
       this.ui.renderQuests();
     }
@@ -1259,6 +1340,7 @@
         playerYaw: this.player.yaw,
         discovered: this.state.discovered,
         homeFlag: this.state.homeFlag,
+        remotePlayers: this.multiplayer ? this.multiplayer.getRemotePlayersForMap() : [],
       });
     }
 
@@ -1284,6 +1366,8 @@
       try {
         const data = JSON.parse(raw);
         if (data.state) this.state = { ...this.state, ...data.state };
+        this.player.maxHp = 100 + ((this.state.level || 1) - 1) * 10;
+        this.player.hp = Math.min(this.player.hp, this.player.maxHp);
         if (this.state.customItems) {
           for (const def of Object.values(this.state.customItems)) {
             ADV.ITEMS[def.id] = def;
@@ -1510,6 +1594,7 @@
           this.fishing.active ? this.fishing.pos : null
         );
         this._updateFishing(dt);
+        if (this.multiplayer) this.multiplayer.update(dt, this.elapsed);
 
         // Zone detection & discovery banner!
         const zoneId = ADV.terrain.getZoneAt(this.player.pos.x, this.player.pos.z);
@@ -1519,8 +1604,9 @@
           this.ui.showZoneBanner(zObj);
           if (!this.state.discovered[zoneId]) {
             this.state.discovered[zoneId] = true;
+            this.gainXp(45);
             ADV.audio.discover();
-            this.ui.toast(`🗺️ 새로운 구역 발견: ${zObj.icon} ${zObj.name}!`);
+            this.ui.toast(`🗺️ 새로운 구역 발견: ${zObj.icon} ${zObj.name}! (+45 XP)`);
             this.ui.renderQuests();
           }
         }
@@ -1583,6 +1669,7 @@
             playerYaw: this.player.yaw,
             discovered: this.state.discovered,
             homeFlag: this.state.homeFlag,
+            remotePlayers: this.multiplayer ? this.multiplayer.getRemotePlayersForMap() : [],
           });
         }
 

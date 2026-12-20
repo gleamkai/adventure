@@ -193,6 +193,13 @@
       this._osc('sine', 659, 880, 0.28, 0.12, 0.24);
     }
 
+    levelUp() {
+      this._osc('triangle', 523, 523, 0.13, 0.16, 0);
+      this._osc('triangle', 659, 659, 0.13, 0.16, 0.1);
+      this._osc('triangle', 784, 784, 0.14, 0.16, 0.2);
+      this._osc('triangle', 1046, 1175, 0.36, 0.2, 0.31);
+    }
+
     hurt() {
       this._osc('sawtooth', 170, 65, 0.2, 0.2);
       this._noise(0.14, 0.16, 700);

@@ -413,6 +413,7 @@
       this.game.equipToSelectedSlot(customId);
       this.game.state.stats.customMade = (this.game.state.stats.customMade || 0) + 1;
       this.game.state.stats.crafted = (this.game.state.stats.crafted || 0) + 1;
+      if (this.game.gainXp) this.game.gainXp(30);
 
       ADV.audio.discover();
       ADV.ui.toast(`🎨 "${customName}" 완성! 손에 들려있으니 원하는 곳에 직접 설치해 보세요!`);

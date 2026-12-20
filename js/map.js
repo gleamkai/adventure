@@ -155,6 +155,25 @@
         ctx.fillText('🦌', dp.x + 14, dp.y + 18);
       }
 
+      // Draw Connected Multiplayer Friends on Minimap & Full Map!
+      if (Array.isArray(state.remotePlayers)) {
+        for (const rp of state.remotePlayers) {
+          const fp = worldToCanvas(rp.x, rp.z, w, h);
+          ctx.beginPath();
+          ctx.arc(fp.x, fp.y, isFull ? 6.5 : 4.2, 0, Math.PI * 2);
+          ctx.fillStyle = rp.color || '#72efdd';
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = isFull ? 2 : 1.2;
+          ctx.stroke();
+          if (isFull) {
+            ctx.font = 'bold 12px "Malgun Gothic", sans-serif';
+            ctx.fillStyle = '#fff9e6';
+            ctx.fillText(rp.name, fp.x, fp.y - 11);
+          }
+        }
+      }
+
       // Draw Player Position & Facing Arrow
       const pp = worldToCanvas(state.playerPos.x, state.playerPos.z, w, h);
       ctx.save();

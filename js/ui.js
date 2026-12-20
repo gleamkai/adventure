@@ -40,6 +40,9 @@
       document.getElementById('btn-open-maker-pause').addEventListener('click', () => {
         this.openModal('maker-modal');
       });
+      document.getElementById('btn-open-multi-pause').addEventListener('click', () => {
+        this.openModal('multi-modal');
+      });
       document.getElementById('btn-open-map-pause').addEventListener('click', () => {
         this.openModal('map-modal');
       });
@@ -171,7 +174,7 @@
     }
 
     closeModals(relock = false) {
-      ['pause-menu', 'craft-modal', 'map-modal', 'npc-modal', 'death-modal', 'maker-modal'].forEach((id) => {
+      ['pause-menu', 'craft-modal', 'map-modal', 'npc-modal', 'death-modal', 'maker-modal', 'multi-modal'].forEach((id) => {
         document.getElementById(id).classList.add('hidden');
       });
       if (this.game.makerStudio) this.game.makerStudio.stopRenderLoop();
@@ -351,6 +354,15 @@
       const hpPct = Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100));
       const hgPct = Math.max(0, Math.min(100, (player.hunger / player.maxHunger) * 100));
       const stPct = Math.max(0, Math.min(100, player.stamina));
+
+      // Level & XP display
+      const lv = this.game.state.level || 1;
+      const xp = this.game.state.xp || 0;
+      const needXp = this.game.getXpForNextLevel();
+      const xpPct = Math.max(0, Math.min(100, (xp / needXp) * 100));
+      document.getElementById('level-badge').textContent = `⭐ Lv.${lv}`;
+      document.getElementById('xp-bar').style.width = xpPct + '%';
+      document.getElementById('xp-text').textContent = `${xp} / ${needXp} XP`;
 
       document.getElementById('hp-bar').style.width = hpPct + '%';
       document.getElementById('hp-text').textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;

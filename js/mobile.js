@@ -209,6 +209,7 @@
       bindTap('mbtn-dismantle', () => this.game._dismantleFrontBuilding());
       bindTap('mbtn-craft', () => this.game.ui.openModal('craft-modal'));
       bindTap('mbtn-maker', () => this.game.ui.openModal('maker-modal'));
+      bindTap('mbtn-multi', () => this.game.ui.openModal('multi-modal'));
       bindTap('mbtn-pause', () => this.game.ui.openModal('pause-menu'));
       bindTap('mbtn-quest-toggle', () => {
         document.getElementById('quest-box').classList.toggle('mobile-open');
