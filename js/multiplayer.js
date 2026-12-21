@@ -7,30 +7,38 @@
   function createNameTagSprite(text) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
-    canvas.height = 64;
+    canvas.height = 80;
     const tex = new THREE.CanvasTexture(canvas);
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-    sprite.scale.set(2.4, 0.6, 1);
-    sprite.userData = { canvas, tex, lastText: '' };
-    updateNameTagSprite(sprite, text);
+    sprite.scale.set(2.4, 0.75, 1);
+    sprite.userData = { canvas, tex, lastKey: '' };
+    updateNameTagSprite(sprite, text, 1);
     return sprite;
   }
 
-  function updateNameTagSprite(sprite, text) {
-    if (sprite.userData.lastText === text) return;
-    sprite.userData.lastText = text;
+  function updateNameTagSprite(sprite, text, hpRatio = 1) {
+    const clamped = Math.max(0, Math.min(1, hpRatio));
+    const key = text + '|' + Math.round(clamped * 50);
+    if (sprite.userData.lastKey === key) return;
+    sprite.userData.lastKey = key;
     const ctx = sprite.userData.canvas.getContext('2d');
-    ctx.clearRect(0, 0, 256, 64);
-    ctx.fillStyle = 'rgba(10, 22, 38, 0.78)';
-    ctx.fillRect(10, 10, 236, 44);
+    ctx.clearRect(0, 0, 256, 80);
+    ctx.fillStyle = 'rgba(10, 22, 38, 0.8)';
+    ctx.fillRect(10, 6, 236, 66);
     ctx.strokeStyle = '#72efdd';
     ctx.lineWidth = 3;
-    ctx.strokeRect(10, 10, 236, 44);
+    ctx.strokeRect(10, 6, 236, 66);
     ctx.fillStyle = '#fff9e6';
-    ctx.font = 'bold 22px "Malgun Gothic", sans-serif';
+    ctx.font = 'bold 21px "Malgun Gothic", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 128, 33);
+    ctx.fillText(text, 128, 30);
+
+    // Overhead PvP Health Bar
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.fillRect(24, 52, 208, 12);
+    ctx.fillStyle = clamped > 0.5 ? '#52e088' : (clamped > 0.25 ? '#ffd166' : '#ff4d6d');
+    ctx.fillRect(26, 54, Math.round(204 * clamped), 8);
     sprite.userData.tex.needsUpdate = true;
   }
 
@@ -63,8 +71,9 @@
 
       // Connections: peerId -> DataConnection
       this.conns = new Map();
-      // Remote players: peerId -> { id, name, level, color, x, y, z, yaw, tx, ty, tz, tyaw, moving, shield, mesh }
+      // Remote players: peerId -> { id, name, level, color, hp, maxHp, hitFlash, x, y, z, yaw, tx, ty, tz, tyaw, moving, shield, mesh }
       this.remotes = new Map();
+      this.pvpEnabled = true; // Players can attack each other by default!
       this.syncTimer = 0;
 
       this._bindUI();
@@ -111,6 +120,24 @@
         ADV.ui.closeModals(false);
         this.openChatInput();
       });
+
+      const btnPvp = document.getElementById('btn-mp-pvp');
+      if (btnPvp) {
+        btnPvp.addEventListener('click', () => {
+          if (!this.isHost) {
+            ADV.ui.toast('👑 플레이어 공격(PvP) 설정은 방장만 변경할 수 있습니다!');
+            return;
+          }
+          this.pvpEnabled = !this.pvpEnabled;
+          this._syncPvpButton();
+          this._sendAll({ type: 'pvp_mode', enabled: this.pvpEnabled });
+          const msg = this.pvpEnabled
+            ? '⚔️ 플레이어 간 공격(PvP)이 켜졌습니다!'
+            : '🛡️ 플레이어 간 공격(PvP)이 꺼졌습니다! (평화 모드)';
+          this._appendChat('시스템', msg);
+          ADV.ui.toast(msg);
+        });
+      }
 
       const chatInput = document.getElementById('mp-chat-input');
       const sendFn = () => {
@@ -173,7 +200,16 @@
           ? '🏠 호스트로 멀티 방 운영 중!'
           : '🚪 친구의 멀티 방에 참가 중!';
         this._refreshPlayerList();
+        this._syncPvpButton();
       }
+    }
+
+    _syncPvpButton() {
+      const btn = document.getElementById('btn-mp-pvp');
+      if (!btn) return;
+      btn.textContent = this.pvpEnabled
+        ? '⚔️ 플레이어 공격(PvP): 켜짐'
+        : '🛡️ 플레이어 공격(PvP): 꺼짐 (평화 모드)';
     }
 
     _refreshPlayerList() {
@@ -304,11 +340,15 @@
           appearance: this.game.characterStudio ? this.game.characterStudio.appearance : null,
         });
 
-        // Host shares existing buildings with newly joined friend!
+        // Host shares existing buildings & PvP setting with newly joined friend!
         if (this.isHost) {
           conn.send({
             type: 'sync_buildings',
             buildings: this.game.buildingSystem.serialize(),
+          });
+          conn.send({
+            type: 'pvp_mode',
+            enabled: this.pvpEnabled,
           });
         } else if (!this.game.started) {
           this.game.startFreshIfNeeded();
@@ -353,6 +393,9 @@
           level: level || 1,
           appearance: appearance || null,
           color: (appearance && appearance.shirtColor) || ('#' + col.toString(16).padStart(6, '0')),
+          hp: 100 + ((level || 1) - 1) * 10,
+          maxHp: 100 + ((level || 1) - 1) * 10,
+          hitFlash: 0,
           x: 0, y: 3, z: 0, yaw: 0,
           tx: 0, ty: 3, tz: 0, tyaw: 0,
           moving: false,
@@ -371,8 +414,9 @@
           rp.mesh = createRemoteAvatar(0x4cc9f0, `[Lv.${rp.level}] ${rp.name}`, appearance);
           rp.mesh.position.set(rp.x, rp.y, rp.z);
           this.game.scene.add(rp.mesh);
-        } else if (rp.mesh.userData.tag) {
-          updateNameTagSprite(rp.mesh.userData.tag, `[Lv.${rp.level}] ${rp.name}`);
+        }
+        if (rp.mesh.userData.tag) {
+          updateNameTagSprite(rp.mesh.userData.tag, `[Lv.${rp.level}] ${rp.name}`, (rp.hp || 0) / (rp.maxHp || 100));
         }
       }
       return rp;
@@ -408,7 +452,7 @@
       if (!msg || !msg.type) return;
 
       // Host relays messages so 3+ players all see each other!
-      if (this.isHost && ['state', 'chat', 'build', 'dismantle', 'monster_hit', 'hello'].includes(msg.type)) {
+      if (this.isHost && ['state', 'chat', 'build', 'dismantle', 'monster_hit', 'hello', 'pvp_hit', 'pvp_kill', 'pvp_mode'].includes(msg.type)) {
         this._sendAll(msg, fromPeer);
       }
 
@@ -429,8 +473,52 @@
         rp.tyaw = msg.yaw;
         rp.moving = !!msg.moving;
         rp.shield = !!msg.shield;
+        if (typeof msg.maxHp === 'number' && msg.maxHp > 0) rp.maxHp = msg.maxHp;
+        if (typeof msg.hp === 'number') rp.hp = Math.max(0, msg.hp);
+        if (rp.mesh && rp.mesh.userData.tag) {
+          updateNameTagSprite(rp.mesh.userData.tag, `[Lv.${rp.level}] ${rp.name}`, rp.hp / (rp.maxHp || 100));
+        }
         if (rp.x === 0 && rp.z === 0) {
           rp.x = msg.x; rp.y = msg.y; rp.z = msg.z;
+        }
+      } else if (msg.type === 'pvp_mode') {
+        this.pvpEnabled = !!msg.enabled;
+        this._syncPvpButton();
+        const notice = this.pvpEnabled
+          ? '⚔️ 방장이 플레이어 공격(PvP)을 켰습니다!'
+          : '🛡️ 방장이 플레이어 공격(PvP)을 껐습니다! (평화 모드)';
+        this._appendChat('시스템', notice);
+        ADV.ui.toast(notice);
+      } else if (msg.type === 'pvp_hit') {
+        if (!this.pvpEnabled) return;
+        if (msg.targetId === this.myId) {
+          this.game._onPlayerHit(msg.dmg || 10, msg.attackerName || '플레이어', {
+            isPvp: true,
+            attackerId: msg.attackerId,
+            weapon: msg.weapon || '공격',
+            kx: msg.kx || 0,
+            kz: msg.kz || 0,
+          });
+        } else {
+          const hitRp = this.remotes.get(msg.targetId);
+          if (hitRp) {
+            hitRp.hitFlash = 0.22;
+            hitRp.hp = Math.max(0, (hitRp.hp || 0) - (msg.dmg || 10));
+            if (hitRp.mesh && hitRp.mesh.userData.tag) {
+              updateNameTagSprite(hitRp.mesh.userData.tag, `[Lv.${hitRp.level}] ${hitRp.name}`, hitRp.hp / (hitRp.maxHp || 100));
+            }
+            this.game.entities.spawnParticles(new THREE.Vector3(hitRp.x, hitRp.y + 1.25, hitRp.z), 0xff4d6d, 10, 6);
+          }
+        }
+      } else if (msg.type === 'pvp_kill') {
+        const line = `⚔️ ${msg.killerName || '플레이어'}님이 ${msg.victimName || '플레이어'}님을 ${msg.weapon || '공격'}(으)로 쓰러뜨렸습니다!`;
+        this._appendChat('전투', line);
+        if (msg.killerId === this.myId) {
+          this.game.gainXp(120);
+          ADV.audio.discover();
+          ADV.ui.toast(`🏆⚔️ ${msg.victimName}님을 쓰러뜨렸습니다!! (+120 XP)`);
+        } else {
+          ADV.ui.toast(line);
         }
       } else if (msg.type === 'chat') {
         this._appendChat(msg.name || '친구', msg.text || '');
@@ -496,6 +584,65 @@
       this._sendAll({ type: 'monster_hit', idx, dmg });
     }
 
+    attackRemotePlayer(rp, dmg, weaponName = '공격', knockDir = null) {
+      if (!this.connected || !rp) return false;
+      if (!this.pvpEnabled) {
+        ADV.ui.toast('🛡️ 현재 방에서는 플레이어 공격(PvP)이 꺼져 있습니다!');
+        return false;
+      }
+      if ((rp.hp || 0) <= 0) return false;
+
+      const finalDmg = Math.max(1, Math.round(dmg));
+      rp.hitFlash = 0.24;
+      rp.hp = Math.max(0, (rp.hp || rp.maxHp || 100) - finalDmg);
+      if (rp.mesh && rp.mesh.userData.tag) {
+        updateNameTagSprite(rp.mesh.userData.tag, `[Lv.${rp.level}] ${rp.name}`, rp.hp / (rp.maxHp || 100));
+      }
+
+      ADV.audio.monsterHit();
+      this.game.entities.spawnParticles(new THREE.Vector3(rp.x, rp.y + 1.25, rp.z), 0xff4d6d, 12, 6.5);
+      ADV.ui.toast(`⚔️ ${rp.name}에게 ${weaponName}(으)로 ${finalDmg} 피해!`);
+
+      let kx = 0;
+      let kz = 0;
+      if (knockDir) {
+        kx = knockDir.x * 9;
+        kz = knockDir.z * 9;
+      } else {
+        const dx = rp.x - this.game.player.pos.x;
+        const dz = rp.z - this.game.player.pos.z;
+        const len = Math.hypot(dx, dz) || 1;
+        kx = (dx / len) * 7.5;
+        kz = (dz / len) * 7.5;
+      }
+
+      this._sendAll({
+        type: 'pvp_hit',
+        targetId: rp.id,
+        attackerId: this.myId,
+        attackerName: this.nickname,
+        dmg: finalDmg,
+        weapon: weaponName,
+        kx,
+        kz,
+      });
+      return true;
+    }
+
+    broadcastPvpKill(killerId, killerName, weaponName = '공격') {
+      if (!this.connected) return;
+      const line = `⚔️ ${killerName}님이 ${this.nickname}님을 ${weaponName}(으)로 쓰러뜨렸습니다!`;
+      this._appendChat('전투', line);
+      this._sendAll({
+        type: 'pvp_kill',
+        killerId,
+        killerName,
+        victimId: this.myId,
+        victimName: this.nickname,
+        weapon: weaponName,
+      });
+    }
+
     getRemotePlayersForMap() {
       const list = [];
       for (const rp of this.remotes.values()) {
@@ -513,6 +660,12 @@
         rp.z += (rp.tz - rp.z) * k;
         rp.mesh.position.set(rp.x, rp.y, rp.z);
         rp.mesh.rotation.y = rp.tyaw + Math.PI;
+        if (rp.hitFlash > 0) {
+          rp.hitFlash = Math.max(0, rp.hitFlash - dt);
+          rp.mesh.scale.setScalar(1 + rp.hitFlash * 0.45);
+        } else {
+          rp.mesh.scale.setScalar(1);
+        }
 
         const ud = rp.mesh.userData;
         if (ud.shield) ud.shield.visible = !!rp.shield;
@@ -548,6 +701,8 @@
           y: p.pos.y,
           z: p.pos.z,
           yaw: p.yaw,
+          hp: Math.ceil(p.hp),
+          maxHp: p.maxHp,
           moving,
           shield: (this.game.state.inventory.shield || 0) > 0 && !!this.game.state.leftHandShield,
         });

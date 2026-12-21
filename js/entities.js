@@ -1214,6 +1214,17 @@
           this.damageMonster(m, dmg, kDir, onMonsterKill);
         }
       }
+      // Water Cannon AoE Splash also hits Multiplayer Players!
+      if (window.game && window.game.multiplayer && window.game.multiplayer.connected && window.game.multiplayer.pvpEnabled) {
+        for (const rp of window.game.multiplayer.remotes.values()) {
+          if ((rp.hp || 0) <= 0) continue;
+          const dist = Math.hypot(rp.x - pos.x, rp.z - pos.z);
+          if (dist <= radius) {
+            const kDir = new THREE.Vector3(rp.x - pos.x, 0, rp.z - pos.z).normalize().multiplyScalar(2.0);
+            window.game.multiplayer.attackRemotePlayer(rp, Math.round(damage * 0.85), '🌊 물대포', kDir);
+          }
+        }
+      }
     }
 
     _explodeAt(pos, damage, onMonsterKill) {
@@ -1238,6 +1249,20 @@
       }
       if (hitCount > 0) {
         ADV.ui.toast(`💣 쾅!! 폭탄이 터져 괴물 ${hitCount}마리에게 큰 피해를 입혔습니다!`);
+      }
+      // Bomb AoE Explosion also hits Multiplayer Players!
+      if (window.game && window.game.multiplayer && window.game.multiplayer.connected && window.game.multiplayer.pvpEnabled) {
+        for (const rp of window.game.multiplayer.remotes.values()) {
+          if ((rp.hp || 0) <= 0) continue;
+          const dx = rp.x - pos.x;
+          const dz = rp.z - pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= radius) {
+            const kDir = new THREE.Vector3(dx, 0, dz).normalize().multiplyScalar(1.8);
+            const falloff = 1 - (dist / radius) * 0.35;
+            window.game.multiplayer.attackRemotePlayer(rp, Math.round(damage * falloff), '💣 폭탄', kDir);
+          }
+        }
       }
     }
 
@@ -1471,6 +1496,36 @@
             }
             hit = true;
             break;
+          }
+        }
+
+        // Check Projectile Collision against Multiplayer Remote Players (PvP)!
+        if (!hit && window.game && window.game.multiplayer && window.game.multiplayer.connected && window.game.multiplayer.pvpEnabled) {
+          for (const rp of window.game.multiplayer.remotes.values()) {
+            if ((rp.hp || 0) <= 0) continue;
+            const hitRadius = 1.05 + (b.isMagic || b.isBomb || b.isWave || b.isWaterCannon ? 0.55 : 0);
+            const dx = b.mesh.position.x - rp.x;
+            const dy = b.mesh.position.y - (rp.y + 1.15);
+            const dz = b.mesh.position.z - rp.z;
+            if (dx * dx + dy * dy + dz * dz < hitRadius * hitRadius) {
+              if (b.isBomb) {
+                this._explodeAt(b.mesh.position.clone(), b.damage, onKillSafe(onMonsterKill));
+              } else if (b.isWaterCannon) {
+                this._tidalSplashAt(b.mesh.position.clone(), b.damage, onKillSafe(onMonsterKill));
+              } else {
+                const kDir = b.vel.clone().normalize();
+                const wName = b.isArrow ? '🏹 활'
+                  : (b.isMagic ? '🔮 신비의 지팡이'
+                  : (b.isHarpoon ? '⚓ 작살총'
+                  : (b.isWave ? '🔱 삼지창 파도' : '🔫 총격')));
+                if (b.isMagic || b.isWave) {
+                  this.spawnParticles(b.mesh.position, b.isWave ? 0x48cae4 : 0xc77dff, 14, 7);
+                }
+                window.game.multiplayer.attackRemotePlayer(rp, b.damage, wName, kDir);
+              }
+              hit = true;
+              break;
+            }
           }
         }
 

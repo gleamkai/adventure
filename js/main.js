@@ -823,6 +823,17 @@
         });
       }
 
+      // Check Multiplayer Remote Players for PvP Combat!
+      if (this.multiplayer && this.multiplayer.connected) {
+        for (const rp of this.multiplayer.remotes.values()) {
+          if ((rp.hp || 0) <= 0) continue;
+          checkObj(rp.x, rp.y + 1.15, rp.z, 0.95, monsterRange, {
+            targetType: 'remote_player',
+            remotePlayer: rp,
+          });
+        }
+      }
+
       // Check NPCs
       for (const npc of this.entities.npcs) {
         checkObj(npc.x, npc.y + 1.3, npc.z, 1.15, 5.2, {
@@ -1093,8 +1104,20 @@
           const dist = Math.hypot(m.x - slamPt.x, m.z - slamPt.z);
           if (dist < 4.5) {
             const kDir = new THREE.Vector3(m.x - this.player.pos.x, 0, m.z - this.player.pos.z).normalize().multiplyScalar(1.8);
-            this.entities.damageMonster(m, heldItem.damage, kDir, (mon) => this._onMonsterKilled(mon));
+            this.entities.damageMonster(m, Math.round(heldItem.damage * atkMul), kDir, (mon) => this._onMonsterKilled(mon));
             hitAny = true;
+          }
+        }
+        // Warhammer AoE Slam also strikes nearby Multiplayer Players!
+        if (this.multiplayer && this.multiplayer.connected && this.multiplayer.pvpEnabled) {
+          for (const rp of this.multiplayer.remotes.values()) {
+            if ((rp.hp || 0) <= 0) continue;
+            const dist = Math.hypot(rp.x - slamPt.x, rp.z - slamPt.z);
+            if (dist < 4.5) {
+              const kDir = new THREE.Vector3(rp.x - this.player.pos.x, 0, rp.z - this.player.pos.z).normalize().multiplyScalar(1.8);
+              this.multiplayer.attackRemotePlayer(rp, Math.round(heldItem.damage * atkMul), heldItem.name, kDir);
+              hitAny = true;
+            }
           }
         }
         ADV.audio.hammerSlam();
@@ -1119,7 +1142,19 @@
         return;
       }
 
-      if (target.targetType === 'monster') {
+      if (target.targetType === 'remote_player') {
+        const rp = target.remotePlayer;
+        const dmg = Math.round((heldItem && heldItem.damage ? heldItem.damage : 10) * atkMul);
+        const weaponName = heldItem ? `${heldItem.icon} ${heldItem.name}` : '✊ 맨손';
+        if (heldId === 'coral_blade') {
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 3);
+        }
+        const dir = new THREE.Vector3();
+        this.camera.getWorldDirection(dir);
+        if (heldId === 'spear' || heldId === 'trident') dir.multiplyScalar(1.8);
+        ADV.audio.slash();
+        this.multiplayer.attackRemotePlayer(rp, dmg, weaponName, dir);
+      } else if (target.targetType === 'monster') {
         let dmg = Math.round((heldItem && heldItem.damage ? heldItem.damage : 10) * atkMul);
         const mon = target.monster;
         if (mon.isAquatic && (heldId === 'trident' || heldId === 'coral_blade')) {
@@ -1384,21 +1419,43 @@
       this.ui.renderQuests();
     }
 
-    _onPlayerHit(damage, attackerName) {
+    _onPlayerHit(damage, attackerName, opts = null) {
+      if (this.player.hp <= 0) return;
       let finalDmg = damage;
+      const isPvp = !!(opts && opts.isPvp);
+      const weaponText = (opts && opts.weapon) ? `의 ${opts.weapon}` : '';
+
       if (this.player.isBlocking && this.hasActiveShield()) {
         finalDmg = Math.max(1, Math.round(damage * 0.2));
         ADV.audio.shieldBlock();
         this.ui.flashScreen('rgba(144, 224, 239, 0.3)');
-        this.ui.toast(`🛡️ 왼손 방패로 ${attackerName}의 공격을 막아냈습니다!`);
+        this.ui.toast(`🛡️ 왼손 방패로 ${attackerName}${weaponText} 공격을 막아냈습니다! (-${finalDmg})`);
       } else {
         ADV.audio.hurt();
         this.ui.flashScreen('rgba(230, 57, 70, 0.42)');
+        if (isPvp) {
+          this.ui.toast(`⚔️ ${attackerName}${weaponText} 공격에 맞았습니다! (-${finalDmg} HP)`);
+        }
+      }
+
+      // Apply knockback on PvP hits!
+      if (isPvp && opts) {
+        const kbMul = (this.player.isBlocking && this.hasActiveShield()) ? 0.35 : 1.0;
+        this.player.vel.x += (opts.kx || 0) * kbMul;
+        this.player.vel.z += (opts.kz || 0) * kbMul;
+        if (this.player.onGround) {
+          this.player.vel.y = Math.max(this.player.vel.y, 3.2 * kbMul);
+        }
       }
 
       this.player.hp = Math.max(0, this.player.hp - finalDmg);
       if (this.player.hp <= 0) {
-        document.getElementById('death-reason').textContent = `${attackerName}의 공격으로 쓰러졌습니다.`;
+        document.getElementById('death-reason').textContent = isPvp
+          ? `⚔️ ${attackerName}님${weaponText} 공격으로 쓰러졌습니다.`
+          : `${attackerName}의 공격으로 쓰러졌습니다.`;
+        if (isPvp && this.multiplayer) {
+          this.multiplayer.broadcastPvpKill(opts.attackerId, attackerName, opts.weapon || '공격');
+        }
         this.ui.openModal('death-modal');
       }
     }
@@ -1716,6 +1773,14 @@
             this.ui.setInteractPrompt('🪑 [F] 의자에 앉아 체력 회복하기');
           } else if (target.targetType === 'workbench') {
             this.ui.setInteractPrompt('🛠️ [F] 작업대 열기 (직접 조합 & 3D 물건 만들기)');
+          } else if (target.targetType === 'remote_player') {
+            const rp = target.remotePlayer;
+            const pvpOn = this.multiplayer && this.multiplayer.pvpEnabled;
+            this.ui.setInteractPrompt(
+              pvpOn
+                ? `⚔️ [Lv.${rp.level}] ${rp.name} (HP ${Math.ceil(rp.hp)}/${rp.maxHp}) — 좌클릭으로 공격!`
+                : `🛡️ [Lv.${rp.level}] ${rp.name} (평화 모드 · PvP 꺼짐)`
+            );
           } else if (target.targetType === 'monster') {
             this.ui.setInteractPrompt(`⚔️ ${target.monster.name} (HP ${Math.ceil(target.monster.hp)}/${target.monster.maxHp})`);
           } else if (target.targetType === 'gatherable') {
