@@ -70,6 +70,12 @@
         this.game.timeOfDay = 0.32;
         this.toast('☀️ 화창한 낮 시간으로 바꿨습니다!');
       });
+      const btnFsPause = document.getElementById('btn-toggle-fullscreen');
+      if (btnFsPause) {
+        btnFsPause.addEventListener('click', () => {
+          if (this.game.mobile) this.game.mobile.toggleFullscreen();
+        });
+      }
       document.getElementById('btn-toggle-mobile-ui').addEventListener('click', () => {
         if (this.game.mobile) this.game.mobile.toggle();
       });

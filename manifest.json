@@ -1,0 +1,20 @@
+{
+  "name": "무인도 대탐험 3D",
+  "short_name": "무인도 3D",
+  "description": "부서진 나무 배에서 시작하는 3D 무인도 생존 · 탐험 · 건축 · 멀티플레이 게임",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0d1b2a",
+  "theme_color": "#0d1b2a",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%230d1b2a'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='320'>🏝️</text></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

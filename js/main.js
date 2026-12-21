@@ -105,11 +105,19 @@
       );
       this.scene.add(this.moonMesh);
 
-      window.addEventListener('resize', () => {
-        this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.onViewportResize = () => {
+        const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
+        const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+        if (vw <= 0 || vh <= 0) return;
+        this.camera.aspect = vw / vh;
         this.camera.updateProjectionMatrix();
-        this.renderer.setSize(window.innerWidth, window.innerHeight);
-      });
+        this.renderer.setSize(vw, vh);
+      };
+      window.addEventListener('resize', this.onViewportResize);
+      window.addEventListener('orientationchange', () => setTimeout(this.onViewportResize, 160));
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', this.onViewportResize);
+      }
     }
 
     _initWorld() {
@@ -384,9 +392,19 @@
 
       if (btnStart) {
         btnStart.addEventListener('click', () => {
+          if (this.mobile && this.mobile.enabled) {
+            this.mobile.enterFullscreen(true);
+          }
           this.startFreshIfNeeded();
           this.ui.toast('⛵ 부서진 배에서 깨어났습니다! C(🎒제작)로 도구를 만들고, V(🎨3D)로 물건을 만들어 보세요!');
           if (!(this.mobile && this.mobile.enabled)) this.player.requestLock();
+        });
+      }
+
+      const btnStartFs = document.getElementById('btn-start-fullscreen');
+      if (btnStartFs) {
+        btnStartFs.addEventListener('click', () => {
+          if (this.mobile) this.mobile.toggleFullscreen();
         });
       }
 
@@ -411,6 +429,9 @@
       if (btnContinue) {
         btnContinue.addEventListener('click', () => {
           ADV.audio.init();
+          if (this.mobile && this.mobile.enabled) {
+            this.mobile.enterFullscreen(true);
+          }
           this.ui.closeModals(false);
           this.loadGame();
           this.started = true;

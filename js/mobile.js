@@ -19,7 +19,140 @@
       this.lookMoved = false;
 
       this._bindUI();
+      this._bindFullscreenEvents();
       this.applyVisibility();
+    }
+
+    isFullscreen() {
+      return !!(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement ||
+        window.navigator.standalone === true ||
+        (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches)
+      );
+    }
+
+    _supportsFullscreenAPI() {
+      const el = document.documentElement;
+      return !!(
+        el.requestFullscreen ||
+        el.webkitRequestFullscreen ||
+        el.mozRequestFullScreen ||
+        el.msRequestFullscreen
+      );
+    }
+
+    enterFullscreen(silent = false) {
+      if (this.isFullscreen()) {
+        this._syncFullscreenUI();
+        return;
+      }
+      const el = document.documentElement;
+      const req =
+        el.requestFullscreen ||
+        el.webkitRequestFullscreen ||
+        el.mozRequestFullScreen ||
+        el.msRequestFullscreen;
+
+      if (!req) {
+        // Fallback for iOS Safari tabs where Fullscreen API is unavailable
+        try { window.scrollTo(0, 1); } catch (e) {}
+        if (!silent && ADV.ui) {
+          ADV.ui.toast('📱 아이폰 Safari는 하단 공유(⬆️) → "홈 화면에 추가"로 실행하면 주소창 없는 완전 전체화면이 됩니다!');
+        }
+        return;
+      }
+
+      try {
+        let p;
+        if (el.requestFullscreen) {
+          try {
+            p = el.requestFullscreen({ navigationUI: 'hide' });
+          } catch (e) {
+            p = el.requestFullscreen();
+          }
+        } else {
+          p = req.call(el);
+        }
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            this._syncFullscreenUI();
+            if (!silent && ADV.ui) ADV.ui.toast('⛶ 전체 화면 모드로 전환했습니다!');
+          }).catch(() => {
+            try { window.scrollTo(0, 1); } catch (e) {}
+            if (!silent && ADV.ui) {
+              ADV.ui.toast('📱 브라우저에서 전체 화면이 제한되었습니다. 주소창 메뉴 → "홈 화면에 추가"를 이용해 보세요!');
+            }
+          });
+        } else {
+          this._syncFullscreenUI();
+        }
+      } catch (err) {
+        if (!silent && ADV.ui) {
+          ADV.ui.toast('📱 이 브라우저에서는 홈 화면에 추가하여 전체 화면으로 실행할 수 있습니다.');
+        }
+      }
+    }
+
+    exitFullscreen() {
+      const exitFn =
+        document.exitFullscreen ||
+        document.webkitExitFullscreen ||
+        document.mozCancelFullScreen ||
+        document.msExitFullscreen;
+      if (exitFn) {
+        try {
+          const p = exitFn.call(document);
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) {}
+      }
+    }
+
+    toggleFullscreen() {
+      if (
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement
+      ) {
+        this.exitFullscreen();
+        if (ADV.ui) ADV.ui.toast('🗗 전체 화면 모드를 해제했습니다.');
+      } else {
+        this.enterFullscreen(false);
+      }
+    }
+
+    _bindFullscreenEvents() {
+      const onChange = () => {
+        this._syncFullscreenUI();
+        if (this.game && typeof this.game.onViewportResize === 'function') {
+          setTimeout(() => this.game.onViewportResize(), 80);
+        }
+      };
+      document.addEventListener('fullscreenchange', onChange);
+      document.addEventListener('webkitfullscreenchange', onChange);
+      document.addEventListener('mozfullscreenchange', onChange);
+      document.addEventListener('MSFullscreenChange', onChange);
+      this._syncFullscreenUI();
+    }
+
+    _syncFullscreenUI() {
+      const fs = this.isFullscreen();
+      const topBtn = document.getElementById('mbtn-fullscreen');
+      if (topBtn) {
+        topBtn.textContent = fs ? '🗗 창' : '⛶ 전체';
+        topBtn.classList.toggle('active-fs', fs);
+      }
+      const startBtn = document.getElementById('btn-start-fullscreen');
+      if (startBtn) {
+        startBtn.textContent = fs ? '🗗 전체화면 해제' : '⛶ 전체화면';
+      }
+      const pauseBtn = document.getElementById('btn-toggle-fullscreen');
+      if (pauseBtn) {
+        pauseBtn.textContent = fs ? '🗗 전체 화면 해제' : '⛶ 전체 화면 켜기';
+      }
     }
 
     setEnabled(val) {
@@ -216,6 +349,7 @@
       bindTap('mbtn-quest-toggle', () => {
         document.getElementById('quest-box').classList.toggle('mobile-open');
       });
+      bindTap('mbtn-fullscreen', () => this.toggleFullscreen());
 
       // Tapping minimap canvas on phone also opens Full Island Map!
       document.getElementById('minimap-canvas').addEventListener('click', () => {

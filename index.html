@@ -4,11 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="무인도 대탐험" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0d1b2a" />
+  <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏝️</text></svg>" />
   <title>무인도 대탐험 3D — 부서진 배에서 시작하는 생존 모험</title>
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=20261221c" />
 </head>
 <body>
   <!-- Three.js Canvas Container -->
@@ -59,8 +62,11 @@
   <div id="mobile-top-bar" class="mobile-top-bar hidden">
     <button id="mbtn-craft" class="m-pill-btn">🎒 제작</button>
     <button id="mbtn-maker" class="m-pill-btn">🎨 3D</button>
+    <button id="mbtn-char" class="m-pill-btn">🧑 캐릭</button>
+    <button id="mbtn-cam" class="m-pill-btn">📷 시점</button>
     <button id="mbtn-multi" class="m-pill-btn">🌐 멀티</button>
     <button id="mbtn-quest-toggle" class="m-pill-btn">🧭 목표</button>
+    <button id="mbtn-fullscreen" class="m-pill-btn" title="전체 화면 켜기/끄기">⛶ 전체</button>
     <button id="mbtn-pause" class="m-pill-btn">⏸️</button>
   </div>
 
@@ -163,6 +169,8 @@
       <span><b>F</b> 상호작용·사슴</span>
       <span><b>C</b> 조합·가방</span>
       <span><b>V</b> 🎨3D물건</span>
+      <span><b>K</b> 🧑캐릭터</span>
+      <span><b>T</b> 📷1·3인칭</span>
       <span><b>M</b> 지도</span>
       <span><b>P</b> 🌐멀티</span>
       <span><b>Enter</b> 채팅</span>
@@ -191,8 +199,11 @@
       <div class="start-actions">
         <button id="btn-start-game" class="primary-btn">⛵ 탐험 시작하기</button>
         <button id="btn-continue-game" class="secondary-btn hidden">💾 이어서 하기</button>
+        <button id="btn-start-char" class="secondary-btn">🧑 캐릭터 만들기</button>
         <button id="btn-start-multi" class="secondary-btn">🌐 멀티플레이</button>
+        <button id="btn-start-fullscreen" class="secondary-btn">⛶ 전체화면</button>
       </div>
+      <div id="boot-status" class="boot-status hidden"></div>
       <div class="start-tips">
         <div>🖱️ 화면을 클릭하면 1인칭 시점으로 전환됩니다 (Esc로 마우스 해제)</div>
         <div>🎒 <b>C / Tab</b> 제작 &amp; 인벤토리 · 🗺️ <b>M</b> 무인도 전체 지도</div>
@@ -208,9 +219,11 @@
         <button id="btn-resume" class="primary-btn">▶️ 게임 계속하기</button>
         <button id="btn-open-craft-pause" class="secondary-btn">🛠️ 직접 조합 &amp; 가방 (C)</button>
         <button id="btn-open-maker-pause" class="secondary-btn">🎨 나만의 3D 물건 만들기 (V)</button>
+        <button id="btn-open-char-pause" class="secondary-btn">🧑 내 캐릭터 꾸미기 (K)</button>
         <button id="btn-open-multi-pause" class="secondary-btn">🌐 멀티플레이 방 만들기 / 참가 (P)</button>
         <button id="btn-open-map-pause" class="secondary-btn">🗺️ 전체 지도 (M)</button>
         <button id="btn-toggle-day" class="secondary-btn">☀️ 낮 시간으로 변경</button>
+        <button id="btn-toggle-fullscreen" class="secondary-btn">⛶ 전체 화면 켜기/끄기</button>
         <button id="btn-toggle-mobile-ui" class="secondary-btn">📱 모바일 터치 조작 켜기/끄기</button>
         <button id="btn-save-game" class="secondary-btn">💾 지금 저장하기</button>
         <button id="btn-reset-game" class="danger-btn">🔄 처음부터 다시 시작</button>
@@ -374,6 +387,76 @@
     </div>
   </div>
 
+  <!-- 3D Character Creator Modal (K) -->
+  <div id="char-modal" class="modal-backdrop hidden">
+    <div class="modal-card char-card">
+      <div class="modal-header">
+        <h2>🧑 나만의 3D 캐릭터 만들기</h2>
+        <button class="close-btn" data-close="char-modal">✕ 닫기 (K)</button>
+      </div>
+      <div class="char-layout">
+        <div class="char-preview-col">
+          <canvas id="char-canvas" width="320" height="380"></canvas>
+          <div class="maker-tip">🖱️ 드래그로 360° 회전 · 게임 중 <b>T키</b>로 3인칭 시점 전환!</div>
+          <button id="btn-char-random" class="secondary-btn small-btn">🎲 랜덤 캐릭터 만들기</button>
+        </div>
+        <div class="char-options-col">
+          <div class="char-group">
+            <div class="char-label">🏷️ 캐릭터 이름</div>
+            <input id="char-name-input" class="maker-name-input" type="text" maxlength="12" placeholder="예: 무인도 왕" />
+          </div>
+
+          <div class="char-group">
+            <div class="char-label">💇 머리 모양</div>
+            <div class="char-btn-row">
+              <button class="cat-tab" data-char-prop="hair" data-char-val="spiky">뾰족</button>
+              <button class="cat-tab" data-char-prop="hair" data-char-val="short">짧은머리</button>
+              <button class="cat-tab" data-char-prop="hair" data-char-val="bob">단발</button>
+              <button class="cat-tab" data-char-prop="hair" data-char-val="long">긴머리</button>
+              <button class="cat-tab" data-char-prop="hair" data-char-val="mohawk">모히칸</button>
+              <button class="cat-tab" data-char-prop="hair" data-char-val="none">없음</button>
+            </div>
+          </div>
+
+          <div class="char-group">
+            <div class="char-label">🎩 모자 / 머리 장식</div>
+            <div class="char-btn-row">
+              <button class="cat-tab" data-char-prop="hat" data-char-val="explorer">탐험가모자</button>
+              <button class="cat-tab" data-char-prop="hat" data-char-val="cap">야구모자</button>
+              <button class="cat-tab" data-char-prop="hat" data-char-val="crown">황금왕관</button>
+              <button class="cat-tab" data-char-prop="hat" data-char-val="viking">바이킹투구</button>
+              <button class="cat-tab" data-char-prop="hat" data-char-val="bandana">해적두건</button>
+              <button class="cat-tab" data-char-prop="hat" data-char-val="wizard">마법사모자</button>
+              <button class="cat-tab" data-char-prop="hat" data-char-val="none">없음</button>
+            </div>
+          </div>
+
+          <div class="char-group">
+            <div class="char-label">🎒 등 장식</div>
+            <div class="char-btn-row">
+              <button class="cat-tab" data-char-prop="back" data-char-val="backpack">탐험 배낭</button>
+              <button class="cat-tab" data-char-prop="back" data-char-val="cape">영웅 망토</button>
+              <button class="cat-tab" data-char-prop="back" data-char-val="wings">신비의 날개</button>
+              <button class="cat-tab" data-char-prop="back" data-char-val="none">없음</button>
+            </div>
+          </div>
+
+          <div class="char-colors-grid">
+            <div class="char-group"><div class="char-label">피부색</div><div id="sw-skin" class="swatch-row"></div></div>
+            <div class="char-group"><div class="char-label">머리색</div><div id="sw-hair" class="swatch-row"></div></div>
+            <div class="char-group"><div class="char-label">상의 색</div><div id="sw-shirt" class="swatch-row"></div></div>
+            <div class="char-group"><div class="char-label">바지 색</div><div id="sw-pants" class="swatch-row"></div></div>
+            <div class="char-group"><div class="char-label">모자·망토 색</div><div id="sw-hat" class="swatch-row"></div></div>
+          </div>
+
+          <button id="btn-char-save" class="primary-btn" style="width:100%;margin-top:8px;">
+            ✨ 내 캐릭터 저장 &amp; 적용하기!
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Multiplayer Lobby Modal (P) -->
   <div id="multi-modal" class="modal-backdrop hidden">
     <div class="modal-card multi-card">
@@ -436,25 +519,26 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/build/three.min.js"
     onerror="var s=document.createElement('script');s.src='https://unpkg.com/three@0.145.0/build/three.min.js';s.onerror=function(){var s2=document.createElement('script');s2.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s2);};document.head.appendChild(s);"></script>
 
-  <!-- PeerJS WebRTC P2P Library for serverless GitHub Pages Multiplayer -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"
-    onerror="var p=document.createElement('script');p.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';document.head.appendChild(p);"></script>
+  <!-- PeerJS WebRTC P2P Library (async so it NEVER blocks game startup!) -->
+  <script async src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"
+    onerror="var p=document.createElement('script');p.async=true;p.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';document.head.appendChild(p);"></script>
 
   <!-- Game Modules (Classic script tags so index.html works directly via file:// or http://) -->
-  <script src="js/data.js"></script>
-  <script src="js/audio.js"></script>
-  <script src="js/photo_assets.js"></script>
-  <script src="js/textures.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/building.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/player.js"></script>
-  <script src="js/map.js"></script>
-  <script src="js/maker.js"></script>
-  <script src="js/multiplayer.js"></script>
-  <script src="js/mobile.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/main.js"></script>
+  <script src="js/data.js?v=20261221c"></script>
+  <script src="js/audio.js?v=20261221c"></script>
+  <script src="js/photo_assets.js?v=20261221c"></script>
+  <script src="js/textures.js?v=20261221c"></script>
+  <script src="js/terrain.js?v=20261221c"></script>
+  <script src="js/building.js?v=20261221c"></script>
+  <script src="js/entities.js?v=20261221c"></script>
+  <script src="js/world.js?v=20261221c"></script>
+  <script src="js/player.js?v=20261221c"></script>
+  <script src="js/map.js?v=20261221c"></script>
+  <script src="js/maker.js?v=20261221c"></script>
+  <script src="js/character.js?v=20261221c"></script>
+  <script src="js/multiplayer.js?v=20261221c"></script>
+  <script src="js/mobile.js?v=20261221c"></script>
+  <script src="js/ui.js?v=20261221c"></script>
+  <script src="js/main.js?v=20261221c"></script>
 </body>
 </html>
