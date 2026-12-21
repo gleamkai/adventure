@@ -34,55 +34,18 @@
     sprite.userData.tex.needsUpdate = true;
   }
 
-  function createRemoteAvatar(colorHex, label) {
-    const group = new THREE.Group();
-    const skinMat = new THREE.MeshLambertMaterial({ color: 0xffd6a5 });
-    const shirtMat = new THREE.MeshLambertMaterial({ color: colorHex });
-    const pantsMat = new THREE.MeshLambertMaterial({ color: 0x2b3a4a });
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
-
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.78, 0.24), pantsMat);
-    legL.position.set(-0.18, 0.39, 0);
-    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.78, 0.24), pantsMat);
-    legR.position.set(0.18, 0.39, 0);
-    group.add(legL, legR);
-
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.85, 0.42), shirtMat);
-    torso.position.y = 1.2;
-    group.add(torso);
-
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.22), shirtMat);
-    armL.position.set(-0.48, 1.2, 0);
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.22), shirtMat);
-    armR.position.set(0.48, 1.2, 0);
-    group.add(armL, armR);
-
-    // Optional Left-Hand Shield on remote player
-    const shield = new THREE.Mesh(
-      new THREE.BoxGeometry(0.44, 0.54, 0.08),
-      new THREE.MeshLambertMaterial({ color: 0x8d5524 })
-    );
-    shield.position.set(-0.56, 1.15, 0.28);
-    shield.visible = false;
-    shield.name = 'remoteShield';
-    group.add(shield);
-
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), skinMat);
-    head.position.y = 1.92;
-    group.add(head);
-
-    for (const ex of [-0.12, 0.12]) {
-      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.05), eyeMat);
-      eye.position.set(ex, 1.96, 0.29);
-      group.add(eye);
+  function createRemoteAvatar(colorHex, label, appearance = null) {
+    let group;
+    if (ADV.character && ADV.character.createCharacterMesh) {
+      const ap = appearance || { shirtColor: '#' + colorHex.toString(16).padStart(6, '0') };
+      group = ADV.character.createCharacterMesh(ap);
+    } else {
+      group = new THREE.Group();
     }
-
     const tag = createNameTagSprite(label);
-    tag.position.y = 2.68;
+    tag.position.y = 2.75;
     group.add(tag);
-
-    group.userData = { legL, legR, armL, armR, tag, shield };
-    group.traverse((c) => { if (c.isMesh) c.castShadow = true; });
+    group.userData.tag = tag;
     return group;
   }
 
@@ -293,12 +256,13 @@
         this._setStatus('');
         this._updateLobbyUI();
 
-        // Send initial hello
+        // Send initial hello with full custom character appearance!
         conn.send({
           type: 'hello',
           id: this.myId,
           name: this.nickname,
           level: this.game.state.level || 1,
+          appearance: this.game.characterStudio ? this.game.characterStudio.appearance : null,
         });
 
         // Host shares existing buildings with newly joined friend!
@@ -337,18 +301,19 @@
       }
     }
 
-    _ensureRemote(id, name, level) {
+    _ensureRemote(id, name, level, appearance = null) {
       if (id === this.myId) return null;
       let rp = this.remotes.get(id);
       if (!rp) {
         const col = AVATAR_COLORS[this.remotes.size % AVATAR_COLORS.length];
-        const mesh = createRemoteAvatar(col, `[Lv.${level || 1}] ${name || '친구'}`);
+        const mesh = createRemoteAvatar(col, `[Lv.${level || 1}] ${name || '친구'}`, appearance);
         this.game.scene.add(mesh);
         rp = {
           id,
           name: name || '친구',
           level: level || 1,
-          color: '#' + col.toString(16).padStart(6, '0'),
+          appearance: appearance || null,
+          color: (appearance && appearance.shirtColor) || ('#' + col.toString(16).padStart(6, '0')),
           x: 0, y: 3, z: 0, yaw: 0,
           tx: 0, ty: 3, tz: 0, tyaw: 0,
           moving: false,
@@ -360,9 +325,35 @@
       } else {
         if (name) rp.name = name;
         if (level) rp.level = level;
-        updateNameTagSprite(rp.mesh.userData.tag, `[Lv.${rp.level}] ${rp.name}`);
+        if (appearance) {
+          rp.appearance = appearance;
+          rp.color = appearance.shirtColor || rp.color;
+          this.game.scene.remove(rp.mesh);
+          rp.mesh = createRemoteAvatar(0x4cc9f0, `[Lv.${rp.level}] ${rp.name}`, appearance);
+          rp.mesh.position.set(rp.x, rp.y, rp.z);
+          this.game.scene.add(rp.mesh);
+        } else if (rp.mesh.userData.tag) {
+          updateNameTagSprite(rp.mesh.userData.tag, `[Lv.${rp.level}] ${rp.name}`);
+        }
       }
       return rp;
+    }
+
+    broadcastAppearance(ap) {
+      if (ap && ap.name) {
+        this.nickname = ap.name;
+        const inp = document.getElementById('mp-nick-input');
+        if (inp) inp.value = ap.name;
+      }
+      if (!this.connected) return;
+      this._refreshPlayerList();
+      this._sendAll({
+        type: 'hello',
+        id: this.myId,
+        name: this.nickname,
+        level: this.game.state.level || 1,
+        appearance: ap,
+      });
     }
 
     _removeRemote(id) {
@@ -383,8 +374,9 @@
       }
 
       if (msg.type === 'hello') {
-        const rp = this._ensureRemote(msg.id || fromPeer, msg.name, msg.level);
-        if (rp) {
+        const wasNew = !this.remotes.has(msg.id || fromPeer);
+        const rp = this._ensureRemote(msg.id || fromPeer, msg.name, msg.level, msg.appearance || null);
+        if (rp && wasNew) {
           this._appendChat('시스템', `🎉 ${rp.name}님이 섬에 합류했습니다!`);
           ADV.audio.discover();
           ADV.ui.toast(`🌐 ${rp.name}님이 멀티플레이에 참가했습니다!`);

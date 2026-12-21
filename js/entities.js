@@ -1269,7 +1269,7 @@
         monster.alive = false;
         monster.aggroActive = false;
         monster.mesh.visible = false;
-        monster.respawnTimer = monster.isBoss ? 75 : 28;
+        monster.respawnTimer = monster.kind === 'leviathan_boss' ? 600 : (monster.isBoss ? 420 : 55);
         ADV.audio.monsterCry(monster.kind, 'death', 1.0);
         this.spawnParticles(
           new THREE.Vector3(monster.x, monster.y + 1.5, monster.z),

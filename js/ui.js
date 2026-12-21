@@ -40,6 +40,9 @@
       document.getElementById('btn-open-maker-pause').addEventListener('click', () => {
         this.openModal('maker-modal');
       });
+      document.getElementById('btn-open-char-pause').addEventListener('click', () => {
+        this.openModal('char-modal');
+      });
       document.getElementById('btn-open-multi-pause').addEventListener('click', () => {
         this.openModal('multi-modal');
       });
@@ -170,14 +173,17 @@
         this.game.renderFullMap();
       } else if (modalId === 'maker-modal') {
         this.game.makerStudio.open();
+      } else if (modalId === 'char-modal') {
+        this.game.characterStudio.open();
       }
     }
 
     closeModals(relock = false) {
-      ['pause-menu', 'craft-modal', 'map-modal', 'npc-modal', 'death-modal', 'maker-modal', 'multi-modal'].forEach((id) => {
+      ['pause-menu', 'craft-modal', 'map-modal', 'npc-modal', 'death-modal', 'maker-modal', 'multi-modal', 'char-modal'].forEach((id) => {
         document.getElementById(id).classList.add('hidden');
       });
       if (this.game.makerStudio) this.game.makerStudio.stopRenderLoop();
+      if (this.game.characterStudio) this.game.characterStudio.stopRenderLoop();
       this.activeModal = null;
       if (this.game.mobile) this.game.mobile.applyVisibility();
       if (relock && !(this.game.mobile && this.game.mobile.enabled)) {

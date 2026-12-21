@@ -143,10 +143,14 @@
 
       this.mapRenderer = new ADV.MapRenderer();
       this.makerStudio = new ADV.ObjectMakerStudio(this);
+      this.characterStudio = new ADV.character.CharacterStudio(this);
       this.ui = new ADV.UIManager(this);
       ADV.ui = this.ui;
       this.mobile = new ADV.MobileController(this);
       this.multiplayer = new ADV.MultiplayerManager(this);
+
+      // Apply saved custom 3D character appearance!
+      this.applyPlayerCharacter(this.characterStudio.appearance);
 
       // Place player cleanly inside the Broken Wooden Boat on Beach!
       const S = ADV.WORLD_SCALE || 1.45;
@@ -305,6 +309,12 @@
       posAttr.needsUpdate = true;
     }
 
+    applyPlayerCharacter(ap) {
+      if (!ap) return;
+      this.player.setAppearance(this.scene, ap);
+      if (this.multiplayer) this.multiplayer.broadcastAppearance(ap);
+    }
+
     startFreshIfNeeded() {
       if (this.started) return;
       ADV.audio.init();
@@ -362,6 +372,11 @@
         this.startFreshIfNeeded();
         this.ui.toast('⛵ 부서진 배에서 깨어났습니다! C(🎒제작)로 도구를 만들고, V(🎨3D)로 물건을 만들어 보세요!');
         if (!(this.mobile && this.mobile.enabled)) this.player.requestLock();
+      });
+
+      document.getElementById('btn-start-char').addEventListener('click', () => {
+        ADV.audio.init();
+        this.ui.openModal('char-modal');
       });
 
       document.getElementById('btn-start-multi').addEventListener('click', () => {
@@ -463,6 +478,25 @@
           } else {
             this.ui.openModal('maker-modal');
           }
+          return;
+        }
+
+        // Toggle 3D Character Creator (K)
+        if (e.code === 'KeyK') {
+          if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+          e.preventDefault();
+          if (this.ui.activeModal === 'char-modal') {
+            this.ui.closeModals(true);
+          } else {
+            this.ui.openModal('char-modal');
+          }
+          return;
+        }
+
+        // Toggle 1st-Person / 3rd-Person Character View (T)
+        if (e.code === 'KeyT' && !this.ui.activeModal) {
+          if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+          this.player.toggleCameraMode();
           return;
         }
 

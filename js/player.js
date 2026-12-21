@@ -2,7 +2,7 @@
   window.ADV = window.ADV || {};
 
   // Build 3D First-Person Held Item Viewmodel!
-  function buildHeldItemMesh(itemId) {
+  function buildHeldItemMesh(itemId, skinColor = '#ffd6a5') {
     const group = new THREE.Group();
     const woodMat = new THREE.MeshLambertMaterial({ color: 0x8d5524 });
     const ironMat = new THREE.MeshPhongMaterial({ color: 0xced4da, shininess: 80 });
@@ -10,10 +10,10 @@
     const goldMat = new THREE.MeshPhongMaterial({ color: 0xffd166, shininess: 90 });
 
     if (!itemId) {
-      // Empty hand
+      // Empty hand colored with player's custom skin tone!
       const hand = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 0.18, 0.36),
-        new THREE.MeshLambertMaterial({ color: 0xffd6a5 })
+        new THREE.MeshLambertMaterial({ color: skinColor || 0xffd6a5 })
       );
       group.add(hand);
       return group;
@@ -527,6 +527,10 @@
       this.isAiming = false;
       this.baseFov = 72;
       this.scopeFov = 25;
+      this.thirdPerson = false;
+      this.avatarMesh = null;
+      this.avatarScene = null;
+      this.skinColor = '#ffd6a5';
 
       // Input state (Keyboard + Mobile Touch Analog!)
       this.keys = {};
@@ -612,6 +616,30 @@
       this.sittingChair = null;
     }
 
+    setAppearance(scene, ap) {
+      this.avatarScene = scene;
+      this.skinColor = (ap && ap.skinColor) || '#ffd6a5';
+      if (this.avatarMesh && scene) {
+        scene.remove(this.avatarMesh);
+      }
+      if (ADV.character && scene) {
+        this.avatarMesh = ADV.character.createCharacterMesh(ap);
+        this.avatarMesh.visible = this.thirdPerson;
+        scene.add(this.avatarMesh);
+      }
+      // Refresh empty hand skin color if currently bare-handed
+      if (this.currentHeldId === null) {
+        this.currentHeldId = '__refresh__';
+        this.setHeldItem(null, this.leftShieldEquipped);
+      }
+    }
+
+    toggleCameraMode() {
+      this.thirdPerson = !this.thirdPerson;
+      if (this.avatarMesh) this.avatarMesh.visible = this.thirdPerson;
+      ADV.ui.toast(this.thirdPerson ? '📷 3인칭 시점 — 내 커스텀 3D 캐릭터가 보입니다! (T로 전환)' : '👁️ 1인칭 시점으로 전환했습니다!');
+    }
+
     setHeldItem(itemId, hasLeftShield = false) {
       this.leftShieldEquipped = !!hasLeftShield;
       this.leftShieldMesh.visible = this.leftShieldEquipped;
@@ -623,7 +651,7 @@
       if (this.heldMesh) {
         this.handAnchor.remove(this.heldMesh);
       }
-      this.heldMesh = buildHeldItemMesh(effectiveRightId);
+      this.heldMesh = buildHeldItemMesh(effectiveRightId, this.skinColor);
       this.handAnchor.add(this.heldMesh);
     }
 
@@ -968,15 +996,7 @@
         : (moveSpeed > 0 && this.onGround ? Math.sin(this.bobTime) * 0.06 : 0);
 
       const rideHeight = riding ? (this.ridingDeer.isGiant ? 3.22 : 2.84) : this.eyeHeight;
-      const camY = this.pos.y + (this.isSwimming ? 1.38 : rideHeight) + bobY;
-      // Slight backward offset while riding so you can see the glowing crystal antlers & deer neck ahead!
-      const backOff = riding ? 0.35 : 0;
-      this.camera.position.set(
-        this.pos.x + Math.sin(this.yaw) * backOff,
-        camY,
-        this.pos.z + Math.cos(this.yaw) * backOff
-      );
-      this.eyesUnderwater = this.inWater && camY < waterSurface - 0.04;
+      const headY = this.pos.y + (this.isSwimming ? 1.38 : rideHeight) + bobY;
 
       // Smooth variable optical scope / iron-sight FOV zoom for ALL 5 guns!
       const heldDef = this.currentHeldId && ADV.ITEMS ? ADV.ITEMS[this.currentHeldId] : null;
@@ -988,8 +1008,65 @@
       }
       const isFullScopeGun = this.currentHeldId === 'gun' || this.currentHeldId === 'sniper';
       const inScopeView = this.isAiming && isFullScopeGun && this.camera.fov < 44;
-      this.handAnchor.visible = !inScopeView;
-      this.leftHandAnchor.visible = !inScopeView;
+
+      // Update 3rd-Person Player Character Avatar Mesh!
+      const showAvatar = this.thirdPerson && !inScopeView;
+      if (this.avatarMesh) {
+        this.avatarMesh.visible = showAvatar;
+        const avatarY = riding ? (this.pos.y + (this.ridingDeer.isGiant ? 1.38 : 1.05)) : this.pos.y;
+        this.avatarMesh.position.set(this.pos.x, avatarY, this.pos.z);
+        this.avatarMesh.rotation.y = this.yaw + Math.PI;
+
+        const ud = this.avatarMesh.userData;
+        if (ud) {
+          if (ud.shield) ud.shield.visible = this.leftShieldEquipped;
+          if (moving && !riding) {
+            const sw = Math.sin(this.bobTime) * 0.62;
+            ud.legL.rotation.x = sw;
+            ud.legR.rotation.x = -sw;
+            ud.armL.rotation.x = -sw * 0.7;
+            ud.armR.rotation.x = this.swingTimer > 0 ? -1.4 : sw * 0.7;
+          } else {
+            ud.legL.rotation.x = riding ? -0.45 : ud.legL.rotation.x * 0.82;
+            ud.legR.rotation.x = riding ? -0.45 : ud.legR.rotation.x * 0.82;
+            ud.armL.rotation.x *= 0.82;
+            ud.armR.rotation.x = this.swingTimer > 0 ? -1.4 : ud.armR.rotation.x * 0.82;
+          }
+          if (ud.wingsGroup) {
+            const wf = Math.sin(performance.now() * 0.005) * 0.25;
+            ud.wingsGroup.userData.wL.rotation.y = 0.45 + wf;
+            ud.wingsGroup.userData.wR.rotation.y = -0.45 - wf;
+          }
+          if (ud.capeMesh) {
+            ud.capeMesh.rotation.x = moving ? 0.45 : 0.14;
+          }
+        }
+      }
+
+      if (showAvatar) {
+        // Smooth 3rd-person follow camera behind & slightly above player!
+        const camDist = riding ? 5.6 : 4.4;
+        const fx = -Math.sin(this.yaw) * Math.cos(this.pitch);
+        const fy = Math.sin(this.pitch);
+        const fz = -Math.cos(this.yaw) * Math.cos(this.pitch);
+        const cx = this.pos.x - fx * camDist;
+        const cz = this.pos.z - fz * camDist;
+        const minCamY = ADV.terrain.getHeight(cx, cz) + 0.55;
+        const cy = Math.max(minCamY, headY + 0.55 - fy * camDist * 0.75);
+        this.camera.position.set(cx, cy, cz);
+        this.eyesUnderwater = this.inWater && cy < waterSurface - 0.04;
+      } else {
+        const backOff = riding ? 0.35 : 0;
+        this.camera.position.set(
+          this.pos.x + Math.sin(this.yaw) * backOff,
+          headY,
+          this.pos.z + Math.cos(this.yaw) * backOff
+        );
+        this.eyesUnderwater = this.inWater && headY < waterSurface - 0.04;
+      }
+
+      this.handAnchor.visible = !inScopeView && !showAvatar;
+      this.leftHandAnchor.visible = !inScopeView && !showAvatar;
 
       this._updateHand(dt, moveSpeed);
     }
