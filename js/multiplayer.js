@@ -57,7 +57,9 @@
       this.connected = false;
       this.roomCode = '';
       this.myId = '';
-      this.nickname = localStorage.getItem('adv3d_nickname') || ('탐험가' + Math.floor(10 + Math.random() * 89));
+      let savedNick = '';
+      try { savedNick = localStorage.getItem('adv3d_nickname') || ''; } catch (e) {}
+      this.nickname = savedNick || ('탐험가' + Math.floor(10 + Math.random() * 89));
 
       // Connections: peerId -> DataConnection
       this.conns = new Map();
@@ -73,19 +75,19 @@
       nickInput.value = this.nickname;
       nickInput.addEventListener('change', () => {
         this.nickname = (nickInput.value || '').trim() || this.nickname;
-        localStorage.setItem('adv3d_nickname', this.nickname);
+        try { localStorage.setItem('adv3d_nickname', this.nickname); } catch (e) {}
         this._refreshPlayerList();
       });
 
       document.getElementById('btn-mp-host').addEventListener('click', () => {
         this.nickname = (nickInput.value || '').trim() || this.nickname;
-        localStorage.setItem('adv3d_nickname', this.nickname);
+        try { localStorage.setItem('adv3d_nickname', this.nickname); } catch (e) {}
         this.hostRoom();
       });
 
       document.getElementById('btn-mp-join').addEventListener('click', () => {
         this.nickname = (nickInput.value || '').trim() || this.nickname;
-        localStorage.setItem('adv3d_nickname', this.nickname);
+        try { localStorage.setItem('adv3d_nickname', this.nickname); } catch (e) {}
         const code = (document.getElementById('mp-code-input').value || '').trim();
         if (!code) {
           this._setStatus('⚠️ 4자리 방 코드를 입력해 주세요!');
@@ -190,9 +192,46 @@
       document.getElementById('mp-peer-count').textContent = String(1 + this.remotes.size);
     }
 
+    _ensurePeerLibrary(onReady) {
+      if (typeof Peer !== 'undefined') {
+        onReady();
+        return;
+      }
+      this._setStatus('⏳ 멀티플레이 라이브러리를 불러오는 중...');
+      const urls = [
+        'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',
+        'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js',
+      ];
+      let idx = 0;
+      const tryNext = () => {
+        if (typeof Peer !== 'undefined') {
+          onReady();
+          return;
+        }
+        if (idx >= urls.length) {
+          this._setStatus('❌ 멀티플레이 서버 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = urls[idx++];
+        s.async = true;
+        s.onload = () => {
+          if (typeof Peer !== 'undefined') onReady();
+          else tryNext();
+        };
+        s.onerror = tryNext;
+        document.head.appendChild(s);
+      };
+      // Wait briefly in case async script in index.html is finishing
+      setTimeout(() => {
+        if (typeof Peer !== 'undefined') onReady();
+        else tryNext();
+      }, 450);
+    }
+
     hostRoom() {
       if (typeof Peer === 'undefined') {
-        this._setStatus('❌ 멀티플레이 라이브러리 로딩 중입니다. 인터넷 연결을 확인하고 잠시 후 다시 시도하세요.');
+        this._ensurePeerLibrary(() => this.hostRoom());
         return;
       }
       this.disconnect(true);
@@ -229,7 +268,7 @@
 
     joinRoom(code) {
       if (typeof Peer === 'undefined') {
-        this._setStatus('❌ 멀티플레이 라이브러리 로딩 중입니다. 인터넷 연결을 확인하고 잠시 후 다시 시도하세요.');
+        this._ensurePeerLibrary(() => this.joinRoom(code));
         return;
       }
       this.disconnect(true);

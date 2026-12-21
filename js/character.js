@@ -29,11 +29,12 @@
       if (raw) {
         return { ...DEFAULT_APPEARANCE, ...JSON.parse(raw) };
       }
+      const savedNick = localStorage.getItem('adv3d_nickname');
+      if (savedNick) {
+        return { ...DEFAULT_APPEARANCE, name: savedNick };
+      }
     } catch (e) {}
-    return {
-      ...DEFAULT_APPEARANCE,
-      name: localStorage.getItem('adv3d_nickname') || DEFAULT_APPEARANCE.name,
-    };
+    return { ...DEFAULT_APPEARANCE };
   }
 
   function saveAppearance(ap) {

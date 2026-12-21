@@ -61,7 +61,11 @@
       this.scene.add(this.camera);
 
       const isMobileLike = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.innerWidth <= 900;
-      this.renderer = new THREE.WebGLRenderer({ antialias: !isMobileLike });
+      try {
+        this.renderer = new THREE.WebGLRenderer({ antialias: !isMobileLike });
+      } catch (e) {
+        this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'default' });
+      }
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileLike ? 1.5 : 2));
       this.renderer.shadowMap.enabled = true;
@@ -143,14 +147,18 @@
 
       this.mapRenderer = new ADV.MapRenderer();
       this.makerStudio = new ADV.ObjectMakerStudio(this);
-      this.characterStudio = new ADV.character.CharacterStudio(this);
+      this.characterStudio = (ADV.character && ADV.character.CharacterStudio)
+        ? new ADV.character.CharacterStudio(this)
+        : null;
       this.ui = new ADV.UIManager(this);
       ADV.ui = this.ui;
-      this.mobile = new ADV.MobileController(this);
-      this.multiplayer = new ADV.MultiplayerManager(this);
+      this.mobile = ADV.MobileController ? new ADV.MobileController(this) : null;
+      this.multiplayer = ADV.MultiplayerManager ? new ADV.MultiplayerManager(this) : null;
 
       // Apply saved custom 3D character appearance!
-      this.applyPlayerCharacter(this.characterStudio.appearance);
+      if (this.characterStudio) {
+        this.applyPlayerCharacter(this.characterStudio.appearance);
+      }
 
       // Place player cleanly inside the Broken Wooden Boat on Beach!
       const S = ADV.WORLD_SCALE || 1.45;
@@ -311,13 +319,18 @@
 
     applyPlayerCharacter(ap) {
       if (!ap) return;
-      this.player.setAppearance(this.scene, ap);
-      if (this.multiplayer) this.multiplayer.broadcastAppearance(ap);
+      if (this.player && typeof this.player.setAppearance === 'function') {
+        this.player.setAppearance(this.scene, ap);
+      }
+      if (this.multiplayer && typeof this.multiplayer.broadcastAppearance === 'function') {
+        this.multiplayer.broadcastAppearance(ap);
+      }
     }
 
     startFreshIfNeeded() {
       if (this.started) return;
       ADV.audio.init();
+      this.ui.closeModals(false);
       this.started = true;
       this.ui.showHUD();
       this.ui.renderHotbar();
@@ -359,41 +372,55 @@
     }
 
     _checkExistingSave() {
-      const saved = localStorage.getItem(ADV.SAVE_KEY);
+      let saved = null;
+      try { saved = localStorage.getItem(ADV.SAVE_KEY); } catch (e) {}
       const btnStart = document.getElementById('btn-start-game');
       const btnContinue = document.getElementById('btn-continue-game');
 
-      if (saved) {
+      if (saved && btnContinue) {
         btnContinue.classList.remove('hidden');
-        btnStart.textContent = '⛵ 새 탐험 시작';
+        if (btnStart) btnStart.textContent = '⛵ 새 탐험 시작';
       }
 
-      btnStart.addEventListener('click', () => {
-        this.startFreshIfNeeded();
-        this.ui.toast('⛵ 부서진 배에서 깨어났습니다! C(🎒제작)로 도구를 만들고, V(🎨3D)로 물건을 만들어 보세요!');
-        if (!(this.mobile && this.mobile.enabled)) this.player.requestLock();
-      });
+      if (btnStart) {
+        btnStart.addEventListener('click', () => {
+          this.startFreshIfNeeded();
+          this.ui.toast('⛵ 부서진 배에서 깨어났습니다! C(🎒제작)로 도구를 만들고, V(🎨3D)로 물건을 만들어 보세요!');
+          if (!(this.mobile && this.mobile.enabled)) this.player.requestLock();
+        });
+      }
 
-      document.getElementById('btn-start-char').addEventListener('click', () => {
-        ADV.audio.init();
-        this.ui.openModal('char-modal');
-      });
+      const btnStartChar = document.getElementById('btn-start-char');
+      if (btnStartChar) {
+        btnStartChar.addEventListener('click', () => {
+          ADV.audio.init();
+          if (this.characterStudio) this.ui.openModal('char-modal');
+          else this.ui.toast('⚠️ 캐릭터 모듈을 불러오지 못했습니다. (js/character.js 확인)');
+        });
+      }
 
-      document.getElementById('btn-start-multi').addEventListener('click', () => {
-        ADV.audio.init();
-        this.ui.openModal('multi-modal');
-      });
+      const btnStartMulti = document.getElementById('btn-start-multi');
+      if (btnStartMulti) {
+        btnStartMulti.addEventListener('click', () => {
+          ADV.audio.init();
+          if (this.multiplayer) this.ui.openModal('multi-modal');
+          else this.ui.toast('⚠️ 멀티플레이 모듈을 불러오지 못했습니다. (js/multiplayer.js 확인)');
+        });
+      }
 
-      btnContinue.addEventListener('click', () => {
-        ADV.audio.init();
-        this.loadGame();
-        this.started = true;
-        this.ui.showHUD();
-        this.ui.renderHotbar();
-        this.ui.renderQuests();
-        this.ui.toast('💾 저장된 무인도 탐험을 이어서 시작합니다!');
-        if (!(this.mobile && this.mobile.enabled)) this.player.requestLock();
-      });
+      if (btnContinue) {
+        btnContinue.addEventListener('click', () => {
+          ADV.audio.init();
+          this.ui.closeModals(false);
+          this.loadGame();
+          this.started = true;
+          this.ui.showHUD();
+          this.ui.renderHotbar();
+          this.ui.renderQuests();
+          this.ui.toast('💾 저장된 무인도 탐험을 이어서 시작합니다!');
+          if (!(this.mobile && this.mobile.enabled)) this.player.requestLock();
+        });
+      }
     }
 
     _bindInputs() {
@@ -1395,7 +1422,8 @@
     }
 
     loadGame() {
-      const raw = localStorage.getItem(ADV.SAVE_KEY);
+      let raw = null;
+      try { raw = localStorage.getItem(ADV.SAVE_KEY); } catch (e) {}
       if (!raw) return;
       try {
         const data = JSON.parse(raw);
@@ -1725,15 +1753,77 @@
     }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
-    // Wait briefly if fallback CDN script is loading
+  function initGameBootstrap() {
+    const statusEl = document.getElementById('boot-status');
+    const btnStart = document.getElementById('btn-start-game');
+    let pendingAutoStart = false;
+    let waitTicks = 0;
+
+    const setBootStatus = (msg, isError = false) => {
+      if (!statusEl) return;
+      if (!msg) {
+        statusEl.classList.add('hidden');
+        statusEl.classList.remove('error');
+        statusEl.textContent = '';
+      } else {
+        statusEl.textContent = msg;
+        statusEl.classList.remove('hidden');
+        statusEl.classList.toggle('error', !!isError);
+      }
+    };
+
+    // If user taps Start while 3D engine is still finishing its first-second CDN load, queue it!
+    const earlyClickHandler = () => {
+      if (window.game) return;
+      pendingAutoStart = true;
+      setBootStatus('⏳ 3D 섬을 불러오는 중입니다... 잠시만 기다려 주세요!');
+    };
+    if (btnStart) btnStart.addEventListener('click', earlyClickHandler);
+
     function boot() {
       if (typeof THREE === 'undefined') {
+        waitTicks++;
+        if (waitTicks === 5) {
+          setBootStatus('⏳ 3D 엔진(Three.js)을 불러오는 중입니다...');
+        }
+        if (waitTicks === 35) {
+          // Extra fallback CDN attempt if initial script stalled
+          const s = document.createElement('script');
+          s.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+          document.head.appendChild(s);
+          setBootStatus('⏳ 백업 서버에서 3D 엔진을 불러오는 중입니다...');
+        }
+        if (waitTicks > 100) {
+          setBootStatus('❌ 3D 엔진(Three.js)을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침(F5) 해주세요.', true);
+          return;
+        }
         setTimeout(boot, 120);
         return;
       }
-      window.game = new AdventureGame();
+
+      if (btnStart) btnStart.removeEventListener('click', earlyClickHandler);
+      try {
+        window.game = new AdventureGame();
+        setBootStatus('');
+        if (pendingAutoStart) {
+          window.game.startFreshIfNeeded();
+          window.game.ui.toast('⛵ 부서진 배에서 깨어났습니다! 탐험을 시작하세요!');
+          if (!(window.game.mobile && window.game.mobile.enabled)) {
+            window.game.player.requestLock();
+          }
+        }
+      } catch (err) {
+        console.error('[Adventure3D] Boot failed:', err);
+        setBootStatus('❌ 게임 시작 오류: ' + (err && err.message ? err.message : String(err)) + ' (Ctrl+F5 새로고침 또는 모든 js 파일 업로드 확인)', true);
+      }
     }
+
     boot();
-  });
+  }
+
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', initGameBootstrap);
+  } else {
+    initGameBootstrap();
+  }
 })();

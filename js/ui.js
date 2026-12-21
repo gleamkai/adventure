@@ -174,7 +174,7 @@
       } else if (modalId === 'maker-modal') {
         this.game.makerStudio.open();
       } else if (modalId === 'char-modal') {
-        this.game.characterStudio.open();
+        if (this.game.characterStudio) this.game.characterStudio.open();
       }
     }
 

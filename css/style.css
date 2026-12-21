@@ -1021,9 +1021,28 @@ body {
 
 .start-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-  margin-bottom: 18px;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.boot-status {
+  margin: 4px 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(14, 34, 56, 0.85);
+  border: 1px solid rgba(114, 239, 221, 0.45);
+  color: #ffe8a3;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.boot-status.error {
+  background: rgba(110, 22, 34, 0.85);
+  border-color: rgba(255, 107, 107, 0.65);
+  color: #ffd6d6;
 }
 
 .start-tips {
@@ -1093,7 +1112,7 @@ body {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 60;
   background: rgba(6, 12, 22, 0.72);
   backdrop-filter: blur(5px);
   display: flex;
