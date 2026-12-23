@@ -260,18 +260,19 @@
       pane.position.y = 1.8;
       group.add(pane);
     } else if (type === 'roof') {
+      // Proper A-frame (^) pitched gable roof: outer eaves slope down, inner edges meet at the top ridge!
       const leftSlope = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.22, 2.15), roofMat);
       leftSlope.position.set(0, 3.45, -0.82);
-      leftSlope.rotation.x = 0.52;
+      leftSlope.rotation.x = -0.52;
       group.add(leftSlope);
 
       const rightSlope = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.22, 2.15), roofMat);
       rightSlope.position.set(0, 3.45, 0.82);
-      rightSlope.rotation.x = -0.52;
+      rightSlope.rotation.x = 0.52;
       group.add(rightSlope);
 
       const ridge = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.24, 0.24), darkWoodMat);
-      ridge.position.y = 3.96;
+      ridge.position.y = 3.98;
       group.add(ridge);
 
       for (const sx of [-1.45, 1.45]) {
